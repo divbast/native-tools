@@ -193,7 +193,9 @@ be English: short sentences, exact names, no generalisations.
   ffmpeg variant's stage runs `build/check-ffmpeg.sh`, whose lists must
   equal `variants/<variant>.expect`, whose `tls_verify` must default to
   true when the build has the `tls` protocol, and whose ffmpeg must write
-  a `.mka` when the stage passes `mka`, as ffmpeg-bazarr's does. A change
+  a `.mka` when the stage passes `mka`, as ffmpeg-bazarr's does. A stage
+  that builds ffprobe alone, as ffmpeg-servarr's does, passes `ffprobe`:
+  ffprobe prints the lists, and no ffmpeg may be beside it. A change
   to an ffmpeg variant's lists, or a new FFmpeg, fails the build with the
   diff; read each line, then apply it to the `.expect`. A mediainfo variant's stage runs
   `build/check-mediainfo.sh`: mediainfo must name the pinned MediaInfoLib,

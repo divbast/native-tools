@@ -7,7 +7,9 @@
 # does, with that stage's own configure switches, SWITCH: the libraries
 # it installed, the licence they need, and what it turns off.
 #
-# Its inputs are the stage's ARGs, which a RUN sees in its environment:
+# Its inputs are the stage's ARGs, which a RUN sees in its environment,
+# and PROGRAMS, which the stage's RUN sets itself, so that no variant file
+# can:
 #
 #   TARGETARCH             amd64 or arm64
 #   FFMPEG_VERSION         the release tag, nX.Y, that both programs
@@ -16,8 +18,12 @@
 #                          joined by commas, for DEMUXERS, DECODERS,
 #                          ENCODERS, MUXERS, PARSERS, BSFS, FILTERS and
 #                          PROTOCOLS
+#   PROGRAMS               what it builds: "ffmpeg ffprobe" unless set,
+#                          or ffprobe alone, which runs no encoder, muxer
+#                          or filter, so those three lists must then be
+#                          empty or unset
 #
-# It writes ffmpeg and ffprobe, which make writes stripped, to OUT/bin
+# It writes those programs, which make writes stripped, to OUT/bin
 # (OUT is /out unless set), FFmpeg's LICENSE.md and the COPYING file of
 # the licence configure reports to OUT/doc/ffmpeg, and that licence's
 # SPDX identifier to the file SPDX (/tmp/spdx unless set).
@@ -28,12 +34,13 @@
 # since configure warns of a name it does not know only when nothing else
 # in its list matches, and any warning fails the build: a component a new
 # FFmpeg renamed, dropped or gated would otherwise vanish without a word.
-# An empty list fails too, as a variant that left a family out.
+# An empty list fails too, as a variant that left a family out, but for
+# the three that ffprobe alone never runs.
 # --toolchain=hardened is FFmpeg's own FORTIFY_SOURCE, stack protector,
 # PIE and full RELRO; its FORTIFY_SOURCE is level 2, which the CFLAGS read
 # after it raise to 3, as unrar's build sets. nasm is not in DHI's
 # repository, so amd64 builds without FFmpeg's x86 assembly; arm64's needs
-# none. Both programs must name the release they were built from.
+# none. Each program must name the release it was built from.
 set -euo pipefail
 shopt -s extglob
 
@@ -57,10 +64,21 @@ arm64) asm=() ;;
 *) fail "no FFmpeg build for TARGETARCH \"${TARGETARCH-}\": amd64 and arm64 only" ;;
 esac
 
+case "${PROGRAMS-ffmpeg ffprobe}" in
+"ffmpeg ffprobe") programs=(ffmpeg ffprobe) unrun=() ;;
+ffprobe) programs=(ffprobe) unrun=(encoder muxer filter) ;;
+*) fail "PROGRAMS is \"${PROGRAMS-}\", not \"ffmpeg ffprobe\" or ffprobe" ;;
+esac
+
 opts=()
 for family in demuxer decoder encoder muxer parser bsf filter protocol; do
 	list="FFMPEG_ENABLE_${family^^}S"
-	if [[ -z "${!list-}" ]]; then
+	if [[ " ${unrun[*]} " == *" ${family} "* ]]; then
+		if [[ -n "${!list-}" ]]; then
+			fail "ffprobe alone runs no ${family}: ${list} must be empty or unset, not \"${!list}\""
+		fi
+		continue
+	elif [[ -z "${!list-}" ]]; then
 		fail "the variant enables no ${family}: ${list} is empty or unset"
 	fi
 	IFS=, read -ra names <<<"${!list}"
@@ -71,7 +89,7 @@ done
 
 ./configure \
 	--disable-everything --disable-autodetect --disable-avdevice \
-	--disable-programs --enable-ffmpeg --enable-ffprobe --disable-doc --disable-debug \
+	--disable-programs "${programs[@]/#/--enable-}" --disable-doc --disable-debug \
 	--enable-static --disable-shared \
 	"$@" \
 	"${opts[@]}" \
@@ -96,14 +114,13 @@ esac
 
 jobs=$(nproc)
 make -j"${jobs}"
-install -D -m 0755 -t "${OUT}/bin" ffmpeg ffprobe
+install -D -m 0755 -t "${OUT}/bin" "${programs[@]}"
 install -D -m 0644 -t "${OUT}/doc/ffmpeg" LICENSE.md "${copying}"
 # Each program's banner, with the year its copyright starts in.
-for program in ffmpeg:2000 ffprobe:2007; do
-	since="${program#*:}"
-	program="${program%:*}"
+declare -A since=([ffmpeg]=2000 [ffprobe]=2007)
+for program in "${programs[@]}"; do
 	banner=$("${OUT}/bin/${program}" -hide_banner -version | sed -n 1p)
-	if [[ "${banner}" != "${program} version ${version} Copyright (c) ${since}-"+([0-9])" the FFmpeg developers" ]]; then
+	if [[ "${banner}" != "${program} version ${version} Copyright (c) ${since[${program}]}-"+([0-9])" the FFmpeg developers" ]]; then
 		fail "${program} -version prints \"${banner}\", not ${program} version ${version}"
 	fi
 done

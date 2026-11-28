@@ -68,8 +68,9 @@ build-variant VARIANT:
 # Build one variant's carrier, whose build checks what it holds. An
 # ffmpeg variant's stage runs build/check-ffmpeg.sh, which holds its lists
 # to variants/VARIANT.expect, a TLS it builds to verifying the peer by
-# default and, where its stage asks, its muxers to one for .mka, and
-# prints the diff to read when the lists differ. A mediainfo variant's stage runs build/check-mediainfo.sh, and
+# default and, where its stage asks, its muxers to one for .mka, or a
+# build of ffprobe alone to ffprobe's lists and no ffmpeg, and prints the
+# diff to read when the lists differ. A mediainfo variant's stage runs build/check-mediainfo.sh, and
 # this then runs mediainfo and loads libmediainfo.so.0 through ctypes again
 # in the Python 3.13 runtime, from /usr/local/mediainfo, where knowit looks
 # for them. A variant with no check is refused before anything is built.

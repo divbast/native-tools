@@ -74,6 +74,39 @@ ARG UNRAR_SHA256=f61a1160d6e2ebbda2ad353c8e82f62ab4312f97fde23c6c2c982d25e0014f9
 # checks the tag still names it.
 ARG FFMPEG_VERSION=n9.1
 ARG FFMPEG_COMMIT=74e4393595cf2b5857f0da925c4e0dd74ea306e5
+# dav1d's source, VideoLAN's AV1 decoder, which ffmpeg-servarr links in:
+# a release tag and the commit it names. Renovate moves the two in one PR,
+# from dav1d's release tags, and its regex needs them adjacent and in this
+# order. The dav1d stage fetches the commit and checks the tag still names
+# it.
+ARG DAV1D_VERSION=1.5.5
+ARG DAV1D_COMMIT=6c7bee685677fd997a431302be4fea8ea4017606
+# The two patches to FFmpeg that ffmpeg-servarr applies, from Openur's
+# ffprobe-static-build, the build of ffprobe that Sonarr and Radarr ship
+# from NuGet: one sets an H.264 or HEVC stream's codec tag to x264 or x265
+# when the encoder's SEI names it, and one reports DTS-ES. A release tag
+# and the commit it names, then the sha256 of each patch file at that
+# commit, for FFmpeg's release FFMPEG_VERSION names. Renovate moves the tag
+# and the commit in one PR, with FFmpeg's, and its regex needs them
+# adjacent and in this order. The ffmpeg-servarr-patches stage fetches the
+# commit, checks the tag still names it and each file its sha256, so a
+# patch that changed, or one this FFmpeg has none of, fails the build
+# until a person reads it and moves its sha256 here.
+ARG OPENUR_VERSION=v9.1.0.534
+ARG OPENUR_COMMIT=1c1daed5370c87bf1819192fdba765c5c788e8cc
+ARG OPENUR_DTS_ES_SHA256=82942925d31e553c0640849db50be189d4c0e1ecbe2d0d173d44b7da0bb0aabf
+ARG OPENUR_CODEC_TAG_SHA256=2cc3bcc8e5dfe6da24eecb6b31e6dd2e68e02714e77fcecd46d07824a133545f
+# meson and ninja, the build tools dav1d's build needs, which DHI's
+# repository has no package of: each a release tag and the commit it
+# names. They build nothing a carrier holds but dav1d, and only the dav1d
+# stage copies them in. Renovate moves each pair in one PR, from each
+# project's release tags, and its regexes need each pair adjacent and in
+# this order. Their stages fetch each commit and check its tag still names
+# it.
+ARG MESON_VERSION=1.12.1
+ARG MESON_COMMIT=70598bb7825f0f804fb31ec2795de5e79e7692a0
+ARG NINJA_VERSION=v1.13.2
+ARG NINJA_COMMIT=3441b633c2fe2c494e958780ba0f4227b1327634
 # MediaInfo's sources: ZenLib, MediaInfoLib and the MediaInfo command line,
 # each a release tag and the commit it names. Renovate moves the three in
 # one PR, from each repository's release tags, and its regexes need each
@@ -192,7 +225,8 @@ LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" 
 # this one: a variant's stage installs the libraries its build links, and
 # then runs build/build-ffmpeg.sh, which configures FFmpeg with
 # everything off, then only what the variant's lists and the stage's own
-# switches name, and builds ffmpeg and ffprobe, side by side in /bin. So
+# switches name, and builds ffmpeg and ffprobe, side by side in /bin, or,
+# where the stage sets PROGRAMS=ffprobe, ffprobe alone. So
 # a variant's libraries are in its own stage alone, and an edit to them
 # republishes only that variant. Fetched by commit, which git checks
 # against its hash, and the tag asked for separately, peeled, since
@@ -484,6 +518,344 @@ COPY --from=ffmpeg-lidarr /out/ /
 COPY --from=ffmpeg-lidarr-records /records/ /records/
 LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
       org.opencontainers.image.description="FFmpeg's ffmpeg and ffprobe for Lidarr, with LAME, Opus and Vorbis linked in, built from source on Docker Hardened Images, for an image to copy by digest"
+
+# meson, the build system dav1d's build is written for, run from its source
+# tree with the toolchain's python3, as meson.py lets it, so nothing is
+# installed. Fetched by commit, which git checks against its hash, and its
+# tag asked for separately, peeled, so a tag moved upstream fails the
+# build; and meson must report the tag's release. Only the dav1d stage
+# copies it in.
+FROM toolchain AS meson
+ARG MESON_VERSION
+ARG MESON_COMMIT
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN retry() { \
+        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
+        "$@"; \
+    }; \
+    git init -q /opt/meson; \
+    git -C /opt/meson remote add origin https://github.com/mesonbuild/meson.git; \
+    retry git -C /opt/meson fetch -q --depth 1 origin "${MESON_COMMIT}"; \
+    git -C /opt/meson checkout -q --detach FETCH_HEAD; \
+    head=$(git -C /opt/meson rev-parse HEAD); \
+    test "${head}" = "${MESON_COMMIT}"; \
+    retry git -C /opt/meson ls-remote origin \
+        "refs/tags/${MESON_VERSION}" "refs/tags/${MESON_VERSION}^{}" >/tmp/tag; \
+    tagged=$(awk -v tag="refs/tags/${MESON_VERSION}" \
+        '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
+    if [[ "${tagged}" != "${MESON_COMMIT}" ]]; then \
+        echo "meson's tag ${MESON_VERSION} names '${tagged}', the Containerfile pins ${MESON_COMMIT}" >&2; \
+        exit 1; \
+    fi; \
+    rm -rf /opt/meson/.git; \
+    reported=$(python3 /opt/meson/meson.py --version); \
+    if [[ "${reported}" != "${MESON_VERSION}" ]]; then \
+        echo "meson reports ${reported}, not ${MESON_VERSION}" >&2; \
+        exit 1; \
+    fi
+
+# ninja, which meson runs the build with, bootstrapped from source by its
+# configure.py with the toolchain's g++ alone, with a stack protector,
+# FORTIFY_SOURCE, PIE and full RELRO, which configure.py takes from
+# CXXFLAGS and LDFLAGS. Fetched as meson is, and ninja must report the
+# tag's release. Only the dav1d stage copies it in.
+FROM toolchain AS ninja
+ARG NINJA_VERSION
+ARG NINJA_COMMIT
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN retry() { \
+        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
+        "$@"; \
+    }; \
+    git init -q /src/ninja; \
+    git -C /src/ninja remote add origin https://github.com/ninja-build/ninja.git; \
+    retry git -C /src/ninja fetch -q --depth 1 origin "${NINJA_COMMIT}"; \
+    git -C /src/ninja checkout -q --detach FETCH_HEAD; \
+    head=$(git -C /src/ninja rev-parse HEAD); \
+    test "${head}" = "${NINJA_COMMIT}"; \
+    retry git -C /src/ninja ls-remote origin \
+        "refs/tags/${NINJA_VERSION}" "refs/tags/${NINJA_VERSION}^{}" >/tmp/tag; \
+    tagged=$(awk -v tag="refs/tags/${NINJA_VERSION}" \
+        '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
+    if [[ "${tagged}" != "${NINJA_COMMIT}" ]]; then \
+        echo "ninja's tag ${NINJA_VERSION} names '${tagged}', the Containerfile pins ${NINJA_COMMIT}" >&2; \
+        exit 1; \
+    fi; \
+    rm -rf /src/ninja/.git
+WORKDIR /src/ninja
+RUN --network=none CXXFLAGS="-fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fPIE" \
+        LDFLAGS="-pie -Wl,-z,relro,-z,now" python3 configure.py --bootstrap \
+    && reported=$(./ninja --version) \
+    && if [[ "${reported}" != "${NINJA_VERSION#v}" ]]; then \
+        echo "ninja reports ${reported}, not ${NINJA_VERSION#v}" >&2; \
+        exit 1; \
+    fi \
+    && install -D -m 0755 ninja /opt/ninja/ninja
+
+# dav1d, VideoLAN's AV1 decoder, which ffmpeg-servarr links in statically:
+# FFmpeg's own AV1 decoder decodes only through a hardware decoder. Built
+# with meson and ninja from the stages above, as a static library of
+# position-independent code, for ffprobe, a PIE, to link; without its
+# tools, tests, examples and documentation; with a stack protector and
+# FORTIFY_SOURCE; and with no network, so nothing is fetched behind the
+# pin. nasm is not in DHI's repository, so amd64 builds without dav1d's
+# x86 assembly; arm64's assembly needs only the toolchain's assembler.
+# Fetched as meson is, and meson.build must name the tag's release. Its
+# notice, COPYING, goes to /opt/dav1d/share/doc/dav1d for the ffmpeg
+# stage that links it to ship.
+FROM toolchain AS dav1d
+ARG DAV1D_VERSION
+ARG DAV1D_COMMIT
+ARG TARGETARCH
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+COPY --from=meson /opt/meson /opt/meson
+COPY --from=ninja /opt/ninja/ninja /usr/local/bin/ninja
+RUN retry() { \
+        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
+        "$@"; \
+    }; \
+    git init -q /src/dav1d; \
+    git -C /src/dav1d remote add origin https://code.videolan.org/videolan/dav1d.git; \
+    retry git -C /src/dav1d fetch -q --depth 1 origin "${DAV1D_COMMIT}"; \
+    git -C /src/dav1d checkout -q --detach FETCH_HEAD; \
+    head=$(git -C /src/dav1d rev-parse HEAD); \
+    test "${head}" = "${DAV1D_COMMIT}"; \
+    retry git -C /src/dav1d ls-remote origin \
+        "refs/tags/${DAV1D_VERSION}" "refs/tags/${DAV1D_VERSION}^{}" >/tmp/tag; \
+    tagged=$(awk -v tag="refs/tags/${DAV1D_VERSION}" \
+        '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
+    if [[ "${tagged}" != "${DAV1D_COMMIT}" ]]; then \
+        echo "dav1d's tag ${DAV1D_VERSION} names '${tagged}', the Containerfile pins ${DAV1D_COMMIT}" >&2; \
+        exit 1; \
+    fi; \
+    rm -rf /src/dav1d/.git; \
+    grep -Fqx "    version: '${DAV1D_VERSION}'," /src/dav1d/meson.build
+# Every object dav1d builds must call the stack protector's and
+# FORTIFY_SOURCE's checks, or the flags did not reach it; and only the
+# static library may be installed.
+RUN --network=none case "${TARGETARCH}" in \
+        amd64) asm=false ;; \
+        arm64) asm=true ;; \
+        *) echo "no dav1d build for TARGETARCH \"${TARGETARCH}\": amd64 and arm64 only" >&2; exit 1 ;; \
+    esac; \
+    python3 /opt/meson/meson.py setup /tmp/dav1d /src/dav1d \
+        --prefix=/opt/dav1d --libdir=lib --buildtype=release \
+        --default-library=static -Db_staticpic=true --wrap-mode=nodownload \
+        -Denable_asm="${asm}" -Denable_tools=false -Denable_examples=false \
+        -Denable_tests=false -Denable_docs=false \
+        "-Dc_args=-fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3"; \
+    python3 /opt/meson/meson.py compile -C /tmp/dav1d; \
+    python3 /opt/meson/meson.py install -C /tmp/dav1d; \
+    test -f /opt/dav1d/lib/libdav1d.a; \
+    if compgen -G '/opt/dav1d/lib/libdav1d.so*' >/dev/null; then \
+        echo "dav1d installed a shared library, not the static one alone" >&2; \
+        exit 1; \
+    fi; \
+    nm -A /opt/dav1d/lib/libdav1d.a >/tmp/symbols; \
+    grep -q ' U __stack_chk_fail$' /tmp/symbols; \
+    grep -Eq ' U __[a-z]+_chk$' /tmp/symbols; \
+    install -D -m 0644 /src/dav1d/COPYING /opt/dav1d/share/doc/dav1d/COPYING
+
+# Openur's two patches for the FFmpeg release FFMPEG_VERSION names, as
+# Openur names them, v<major>.<minor>_dts_es_audio.patch and
+# v<major>.<minor>_x2645_codec_tag.patch: fetched by commit, which git
+# checks against its hash, and the tag asked for separately, so a tag
+# moved upstream fails the build; and each must hash to its pin. They go
+# to /patches with /patches/series, each file and its sha256 a line, in
+# the order Openur applies them. Only ffmpeg-servarr copies them in.
+FROM toolchain AS ffmpeg-servarr-patches
+ARG FFMPEG_VERSION
+ARG OPENUR_VERSION
+ARG OPENUR_COMMIT
+ARG OPENUR_DTS_ES_SHA256
+ARG OPENUR_CODEC_TAG_SHA256
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN retry() { \
+        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
+        "$@"; \
+    }; \
+    git init -q /src/openur; \
+    git -C /src/openur remote add origin https://github.com/Openur/ffprobe-static-build.git; \
+    retry git -C /src/openur fetch -q --depth 1 origin "${OPENUR_COMMIT}"; \
+    git -C /src/openur checkout -q --detach FETCH_HEAD; \
+    head=$(git -C /src/openur rev-parse HEAD); \
+    test "${head}" = "${OPENUR_COMMIT}"; \
+    retry git -C /src/openur ls-remote origin \
+        "refs/tags/${OPENUR_VERSION}" "refs/tags/${OPENUR_VERSION}^{}" >/tmp/tag; \
+    tagged=$(awk -v tag="refs/tags/${OPENUR_VERSION}" \
+        '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
+    if [[ "${tagged}" != "${OPENUR_COMMIT}" ]]; then \
+        echo "Openur's tag ${OPENUR_VERSION} names '${tagged}', the Containerfile pins ${OPENUR_COMMIT}" >&2; \
+        exit 1; \
+    fi; \
+    if [[ ! "${FFMPEG_VERSION}" =~ ^n([0-9]+)\.([0-9]+) ]]; then \
+        echo "FFMPEG_VERSION ${FFMPEG_VERSION} names no release" >&2; \
+        exit 1; \
+    fi; \
+    release="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"; \
+    install -d /patches; \
+    for patch in "dts_es_audio ${OPENUR_DTS_ES_SHA256}" "x2645_codec_tag ${OPENUR_CODEC_TAG_SHA256}"; do \
+        file="v${release}_${patch% *}.patch"; \
+        if [[ ! -f "/src/openur/patches/${file}" ]]; then \
+            echo "Openur's ${OPENUR_VERSION} has no patches/${file} for FFmpeg ${release}" >&2; \
+            exit 1; \
+        fi; \
+        got=$(sha256sum "/src/openur/patches/${file}"); \
+        if [[ "${got%% *}" != "${patch#* }" ]]; then \
+            echo "patches/${file} hashes to ${got%% *}, the Containerfile pins ${patch#* }: read it, then move the pin" >&2; \
+            exit 1; \
+        fi; \
+        install -m 0644 "/src/openur/patches/${file}" "/patches/${file}"; \
+        echo "${file} ${patch#* }" >>/patches/series; \
+    done
+
+# FFmpeg for Sonarr and Radarr, variants/ffmpeg-servarr.env: ffprobe alone,
+# which each runs on every file it imports, and nothing else, so no
+# encoder, muxer, filter, scaler or network. dav1d, from the stage above,
+# links in statically; inflating is zlib's, for Matroska tracks stored
+# zlib-compressed and MOV's compressed headers, from DHI's zlib1g-dev,
+# pinned as the toolchain's packages are, and linked shared, from the
+# runtime. Openur's two patches, from the stage above, are applied to this
+# stage's copy of FFmpeg's source alone, so that its codec tags and DTS-ES
+# profile read as the ffprobe Sonarr and Radarr ship from NuGet reads them.
+# For the SBOM, dav1d's release and commit, and its notice; and the
+# patches, which ship under /doc/ffmpeg/patches/.
+FROM ffmpeg-source AS ffmpeg-servarr
+ARG FFMPEG_VERSION
+ARG FFMPEG_COMMIT
+ARG DAV1D_VERSION
+ARG DAV1D_COMMIT
+ARG OPENUR_COMMIT
+ARG TARGETARCH
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+    && rm -rf /var/lib/apt/lists/*
+# Each patch must apply whole, with no offset, fuzz or reject: git apply
+# refuses anything less, so an FFmpeg the patches no longer fit fails the
+# build here. One command a line, not joined by &&: bash ignores -e in a
+# loop that is part of an && list.
+COPY --from=ffmpeg-servarr-patches /patches/ /tmp/patches/
+RUN test "$(wc -l </tmp/patches/series)" -eq 2; \
+    while read -r file _; do \
+        git apply --check --verbose "/tmp/patches/${file}"; \
+        git apply "/tmp/patches/${file}"; \
+    done </tmp/patches/series
+COPY --from=dav1d /opt/dav1d /opt/dav1d
+COPY --chmod=0755 build/build-ffmpeg.sh /usr/local/bin/build-ffmpeg
+# The variant's lists, declared here, after the fetch and the libraries,
+# so that a change to one reruns configure and make and nothing before.
+# ffprobe alone runs no encoder, muxer or filter, so the stage reads no
+# such list.
+ARG FFMPEG_ENABLE_DEMUXERS
+ARG FFMPEG_ENABLE_DECODERS
+ARG FFMPEG_ENABLE_PARSERS
+ARG FFMPEG_ENABLE_BSFS
+ARG FFMPEG_ENABLE_PROTOCOLS
+# Again, the same shell: hadolint reads the RUN below as POSIX sh after an
+# ARG, which BuildKit does not
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# ffprobe alone; no network, so no protocol but the list's file, and no
+# TLS; no scaler and no filters; dav1d, which pkg-config is asked for
+# statically, from /opt/dav1d; zlib; and --enable-gpl, which builds every
+# component the lists name, as ffmpeg-bazarr's does. The licence is what
+# configure reports.
+RUN PROGRAMS=ffprobe PKG_CONFIG_PATH=/opt/dav1d/lib/pkgconfig build-ffmpeg \
+        --disable-network --disable-swscale --disable-avfilter \
+        --pkg-config-flags=--static --enable-zlib --enable-libdav1d --enable-gpl
+# What was built must be exactly variants/ffmpeg-servarr.expect, its lists
+# as ffprobe prints them, its encoders, muxers and filters empty, and no
+# ffmpeg beside it, in every build, a pull request's among them:
+# check-ffmpeg prints the diff to read, and any difference fails the
+# build. It builds no TLS, and Sonarr and Radarr write no .mka.
+COPY --chmod=0755 build/check-ffmpeg.sh /usr/local/bin/check-ffmpeg
+COPY variants/ffmpeg-servarr.expect /tmp/ffmpeg.expect
+RUN check-ffmpeg /out/bin /tmp/ffmpeg.expect ffprobe
+# The whole stage is the point: check-elf and the runtime trees it reads
+# sit at fixed paths in it, which the header above spells out
+# hadolint ignore=DL3067
+COPY --from=check-elf / /
+RUN install -d /records \
+    && check-elf /out/bin/ffprobe /bin/ffprobe >>/records/needs.txt
+# The components: ffmpeg, at the release FFMPEG_VERSION names, by FFmpeg's
+# CPE, with the commit it was built from, the licence configure reported,
+# and Openur's two patches as its pedigree's patches, each by its URL at
+# the pinned commit and, as a property, its sha256; and dav1d, at the
+# release DAV1D_VERSION names, by its CPE, with the commit it was built
+# from and the licence its COPYING gives, BSD-2-Clause, which ships under
+# /doc/dav1d/. The build fails if COPYING no longer holds those terms.
+# The patches ship under /doc/ffmpeg/patches/.
+RUN read -r spdx </tmp/spdx \
+    && python3 - "${FFMPEG_VERSION#n}" "${FFMPEG_COMMIT}" "${spdx}" "${DAV1D_VERSION}" "${DAV1D_COMMIT}" "${OPENUR_COMMIT}" >/records/sbom.cdx.json <<'EOF'
+import json, os, shutil, sys
+version, commit, spdx, dav1d, dav1d_commit, openur = sys.argv[1:]
+patches, properties = [], []
+with open("/tmp/patches/series", encoding="utf-8") as f:
+    for line in f:
+        file, sha256 = line.split()
+        os.makedirs("/out/doc/ffmpeg/patches", exist_ok=True)
+        shutil.copyfile(f"/tmp/patches/{file}", f"/out/doc/ffmpeg/patches/{file}")
+        patches.append({"type": "unofficial", "diff": {"url": f"https://github.com/Openur/ffprobe-static-build/blob/{openur}/patches/{file}"}})
+        properties.append({"name": f"io.github.divbast.patch.sha256:{file}", "value": sha256})
+notice = "/opt/dav1d/share/doc/dav1d/COPYING"
+with open(notice, encoding="utf-8") as f:
+    text = " ".join(f.read().split())
+terms = [
+    "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:",
+    "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.",
+    "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.",
+    "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"",
+]
+if any(term not in text for term in terms) or "3. " in text:
+    sys.exit(f"ERROR: {notice} no longer gives the BSD-2-Clause terms the SBOM records for dav1d")
+os.makedirs("/out/doc/dav1d", exist_ok=True)
+shutil.copyfile(notice, "/out/doc/dav1d/COPYING")
+json.dump({
+    "bomFormat": "CycloneDX",
+    "specVersion": "1.6",
+    "version": 1,
+    "components": [
+        {
+            "type": "application",
+            "name": "ffmpeg",
+            "version": version,
+            "cpe": f"cpe:2.3:a:ffmpeg:ffmpeg:{version}:*:*:*:*:*:*:*",
+            "licenses": [{"expression": spdx}],
+            "pedigree": {
+                "commits": [{"uid": commit, "url": f"https://github.com/FFmpeg/FFmpeg/commit/{commit}"}],
+                "patches": patches,
+            },
+            "properties": properties,
+        },
+        {
+            "type": "library",
+            "name": "dav1d",
+            "version": dav1d,
+            "cpe": f"cpe:2.3:a:videolan:dav1d:{dav1d}:*:*:*:*:*:*:*",
+            "description": "VideoLAN's dav1d, linked into ffprobe statically",
+            "licenses": [{"expression": "BSD-2-Clause"}],
+            "pedigree": {"commits": [{"uid": dav1d_commit, "url": f"https://code.videolan.org/videolan/dav1d/-/commit/{dav1d_commit}"}]},
+        },
+    ],
+}, sys.stdout, indent=2)
+print()
+EOF
+
+FROM ffmpeg-servarr AS ffmpeg-servarr-records
+ARG PACKAGE
+ARG TAG
+ARG TARGETARCH
+ARG TOOLCHAIN_IMAGE
+ARG RECIPE_SHA256
+COPY --chmod=0755 build/records.sh /tmp/records.sh
+RUN /tmp/records.sh
+
+FROM scratch AS ffmpeg-servarr-carrier
+COPY --from=ffmpeg-servarr /out/ /
+COPY --from=ffmpeg-servarr-records /records/ /records/
+LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
+      org.opencontainers.image.description="FFmpeg's ffprobe for Sonarr and Radarr, with dav1d linked in, built from source on Docker Hardened Images, for an image to copy by digest"
 
 # mediainfo and libmediainfo.so.0, built from MediaArea's releases: ZenLib,
 # the classes MediaInfoLib is written on, then MediaInfoLib, then the

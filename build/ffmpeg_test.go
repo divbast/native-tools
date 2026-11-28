@@ -37,11 +37,18 @@ cat "${here}/lists$2.txt"
 `
 
 // stubFFprobe stands in for the built ffprobe: it prints tls.txt beside it
-// for `ffprobe -hide_banner -h protocol=tls`, and fails when there is none.
+// for `ffprobe -hide_banner -h protocol=tls`, and fails when there is none;
+// and for a list it prints lists<option>.txt beside it, as ffmpeg's stub
+// does, since ffprobe answers the same list options.
 const stubFFprobe = `#!/usr/bin/env bash
 set -euo pipefail
-[[ "$*" == "-hide_banner -h protocol=tls" ]] || exit 3
-cat "$(dirname "$0")/tls.txt"
+here=$(dirname "$0")
+if [[ "$*" == "-hide_banner -h protocol=tls" ]]; then
+	cat "${here}/tls.txt"
+	exit 0
+fi
+[[ "$1" == -hide_banner && $# -eq 2 ]] || exit 3
+cat "${here}/lists$2.txt"
 `
 
 const (
@@ -89,6 +96,8 @@ func TestCheckFFmpeg(t *testing.T) {
 		// noMKA is a build with no muxer for a .mka file name, and
 		// emptyMKA one that writes an empty file under that name.
 		noMKA, emptyMKA bool
+		// noFFmpeg is a BINDIR with ffprobe alone in it.
+		noFFmpeg bool
 		// args replace the arguments after BINDIR and EXPECT, mka by
 		// default, as ffmpeg-bazarr's stage passes it.
 		args []string
@@ -114,6 +123,16 @@ func TestCheckFFmpeg(t *testing.T) {
 		{name: "no-tls-built-no-ffprobe-answer", lists: map[string]*string{"-protocols": new(noTLS)}, expect: new(expectNoTLS.String()), noTLS: true},
 		{name: "no-mka-asked", args: []string{}, noMKA: true},
 		{name: "no-mka-asked-tls-unverified", args: []string{}, noMKA: true, tls: new(tlsFalse), want: []string{"tls_verify does not default to true"}},
+		// ffprobe alone, as ffmpeg-servarr's stage builds it: the lists
+		// are ffprobe's, no .mka is asked for, and no ffmpeg may be
+		// beside it.
+		{name: "ffprobe-alone", args: []string{"ffprobe"}, noFFmpeg: true, noMKA: true},
+		{name: "ffprobe-alone-with-ffmpeg", args: []string{"ffprobe"}, want: []string{"holds ffmpeg"}},
+		{name: "ffprobe-alone-a-component-more", args: []string{"ffprobe"}, noFFmpeg: true, lists: map[string]*string{"-decoders": new(listOutput("-decoders") + " hevc\n")}, want: []string{"ffprobe's lists, diffed above, are not"}, diff: "+ hevc"},
+		{name: "ffprobe-alone-a-component-less", args: []string{"ffprobe"}, noFFmpeg: true, lists: map[string]*string{"-decoders": new("decoders:\n")}, want: []string{"ffprobe's lists, diffed above, are not"}, diff: "- entry-of-decoders"},
+		{name: "ffprobe-alone-a-list-failing", args: []string{"ffprobe"}, noFFmpeg: true, lists: map[string]*string{"-bsfs": nil}, want: []string{"ffprobe -bsfs failed"}},
+		{name: "ffprobe-alone-tls-unverified", args: []string{"ffprobe"}, noFFmpeg: true, tls: new(tlsFalse), want: []string{"tls_verify does not default to true"}},
+		{name: "ffprobe-alone-no-tls-built", args: []string{"ffprobe"}, noFFmpeg: true, lists: map[string]*string{"-protocols": new(noTLS)}, expect: new(expectNoTLS.String()), noTLS: true},
 		{name: "every-fault", noExpect: true, lists: map[string]*string{"-demuxers": nil}, noTLS: true, want: []string{"does not exist", "ffmpeg -demuxers failed", "ffprobe -h protocol=tls failed"}},
 	}
 	for _, tt := range tests {
@@ -121,9 +140,13 @@ func TestCheckFFmpeg(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			bindir := filepath.Join(dir, "out", "bin")
-			write(t, filepath.Join(bindir, "ffmpeg"), stubFFmpeg)
+			stubs := []string{"ffprobe"}
 			write(t, filepath.Join(bindir, "ffprobe"), stubFFprobe)
-			for _, stub := range []string{"ffmpeg", "ffprobe"} {
+			if !tt.noFFmpeg {
+				stubs = append(stubs, "ffmpeg")
+				write(t, filepath.Join(bindir, "ffmpeg"), stubFFmpeg)
+			}
+			for _, stub := range stubs {
 				if err := os.Chmod(filepath.Join(bindir, stub), 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
 					t.Fatal(err)
 				}
@@ -183,13 +206,15 @@ func TestCheckFFmpeg(t *testing.T) {
 
 // TestCheckFFmpegUsage checks that a wrong call is a usage error, not a
 // failed check: too few or too many arguments, and a third that is not
-// mka.
+// mka or ffprobe.
 func TestCheckFFmpegUsage(t *testing.T) {
 	t.Parallel()
 	for name, args := range map[string][]string{
 		"one argument":    {"one"},
 		"four arguments":  {"one", "two", "mka", "four"},
 		"a third not mka": {"one", "two", "mkv"},
+		"ffprobe and mka": {"one", "two", "ffprobe", "mka"},
+		"ffmpeg":          {"one", "two", "ffmpeg"},
 	} {
 		if r := run(t, "check-ffmpeg", args, nil); r.code != 2 {
 			t.Errorf("check-ffmpeg.sh with %s exited %d, want 2", name, r.code)
@@ -257,6 +282,27 @@ var buildFFmpegArgs = []string{
 	"--toolchain=hardened", "--extra-cflags=-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3",
 }
 
+// The configure arguments for the same build of ffprobe alone, with no
+// encoder, muxer or filter list.
+var buildFFprobeArgs = []string{
+	"--disable-everything", "--disable-autodetect", "--disable-avdevice",
+	"--disable-programs", "--enable-ffprobe", "--disable-doc", "--disable-debug",
+	"--enable-static", "--disable-shared",
+	"--enable-libopus", "--disable-network",
+	"--enable-demuxer=mov", "--enable-demuxer=ogg", "--enable-decoder=aac", "--enable-decoder=opus",
+	"--enable-parser=aac", "--enable-parser=opus", "--enable-bsf=aac_adtstoasc", "--enable-bsf=null",
+	"--enable-protocol=file",
+	"--toolchain=hardened", "--extra-cflags=-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3",
+}
+
+// ffprobeAlone is buildFFmpegEnv's inputs for ffprobe alone: PROGRAMS set,
+// and the lists ffprobe never runs unset; then each of more.
+func ffprobeAlone(more map[string]string) map[string]string {
+	env := map[string]string{"PROGRAMS": "ffprobe", "FFMPEG_ENABLE_ENCODERS": "", "FFMPEG_ENABLE_MUXERS": "", "FFMPEG_ENABLE_FILTERS": ""}
+	maps.Copy(env, more)
+	return env
+}
+
 // buildFFmpegCase is one run of build-ffmpeg against the stubs.
 type buildFFmpegCase struct {
 	name string
@@ -279,6 +325,9 @@ type buildFFmpegCase struct {
 	// copying the licence it must write and ship.
 	args          []string
 	spdx, copying string
+	// programs are what it must install in bin, ffmpeg and ffprobe
+	// unless set; no other may be there.
+	programs []string
 }
 
 func TestBuildFFmpeg(t *testing.T) {
@@ -290,10 +339,17 @@ func TestBuildFFmpeg(t *testing.T) {
 
 	// A list left empty or unset, for each family in turn.
 	families := []string{"demuxer", "decoder", "encoder", "muxer", "parser", "bsf", "filter", "protocol"}
-	empty := make([]buildFFmpegCase, 0, len(families))
+	empty := make([]buildFFmpegCase, 0, 2*len(families))
 	for _, family := range families {
 		list := "FFMPEG_ENABLE_" + strings.ToUpper(family) + "S"
 		empty = append(empty, buildFFmpegCase{name: "no-" + family, env: map[string]string{list: ""}, want: "the variant enables no " + family + ": " + list})
+		// ffprobe alone refuses a list of a family it never runs, and
+		// an empty list of any other.
+		alone := buildFFmpegCase{name: "ffprobe-alone-no-" + family, env: ffprobeAlone(map[string]string{list: ""}), want: "the variant enables no " + family + ": " + list}
+		if family == "encoder" || family == "muxer" || family == "filter" {
+			alone = buildFFmpegCase{name: "ffprobe-alone-a-" + family, env: ffprobeAlone(map[string]string{list: "x"}), want: "ffprobe alone runs no " + family + ": " + list + ` must be empty or unset, not "x"`}
+		}
+		empty = append(empty, alone)
 	}
 	tests := slices.Concat([]buildFFmpegCase{
 		{name: "lgpl", args: buildFFmpegArgs, spdx: "LGPL-2.1-or-later", copying: "COPYING.LGPLv2.1"},
@@ -314,6 +370,15 @@ func TestBuildFFmpeg(t *testing.T) {
 		{name: "ffprobe-another-release", banners: map[string]string{"ffprobe": "ffprobe version 9.2 Copyright (c) 2007-2026 the FFmpeg developers\n"}, want: "ffprobe -version prints"},
 		{name: "ffprobe-as-ffmpeg", banners: map[string]string{"ffprobe": ffmpegBanner}, want: "ffprobe -version prints"},
 		{name: "ffprobe-another-start-year", banners: map[string]string{"ffprobe": "ffprobe version 9.1 Copyright (c) 2000-2026 the FFmpeg developers\n"}, want: "ffprobe -version prints"},
+		// ffprobe alone: no --enable-ffmpeg, only ffprobe installed, and
+		// only its banner read, so ffmpeg's, which make never writes for
+		// it, cannot fail it.
+		{name: "ffprobe-alone", env: ffprobeAlone(nil), args: buildFFprobeArgs, spdx: "LGPL-2.1-or-later", copying: "COPYING.LGPLv2.1", programs: []string{"ffprobe"}},
+		{name: "ffprobe-alone-amd64", env: ffprobeAlone(map[string]string{"TARGETARCH": "amd64"}), args: append(slices.Clone(buildFFprobeArgs), "--disable-x86asm"), spdx: "LGPL-2.1-or-later", copying: "COPYING.LGPLv2.1", programs: []string{"ffprobe"}},
+		{name: "ffprobe-alone-ffmpeg-unread", env: ffprobeAlone(nil), banners: map[string]string{"ffmpeg": "ffmpeg version 9.0.3 Copyright (c) 2000-2026 the FFmpeg developers\n"}, spdx: "LGPL-2.1-or-later", copying: "COPYING.LGPLv2.1", programs: []string{"ffprobe"}},
+		{name: "ffprobe-alone-another-release", env: ffprobeAlone(nil), banners: map[string]string{"ffprobe": "ffprobe version 9.2 Copyright (c) 2007-2026 the FFmpeg developers\n"}, want: "ffprobe -version prints"},
+		{name: "programs-another", env: map[string]string{"PROGRAMS": "ffmpeg"}, want: `PROGRAMS is "ffmpeg", not "ffmpeg ffprobe" or ffprobe`},
+		{name: "programs-reordered", env: map[string]string{"PROGRAMS": "ffprobe ffmpeg"}, want: `PROGRAMS is "ffprobe ffmpeg"`},
 	}, empty)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -393,10 +458,23 @@ func TestBuildFFmpeg(t *testing.T) {
 			if got := read(t, spdx); got != tt.spdx+"\n" {
 				t.Errorf("the licence written is %q, want %q", got, tt.spdx)
 			}
-			for _, file := range []string{"bin/ffmpeg", "bin/ffprobe", "doc/ffmpeg/LICENSE.md", "doc/ffmpeg/" + tt.copying} {
+			for _, file := range []string{"doc/ffmpeg/LICENSE.md", "doc/ffmpeg/" + tt.copying} {
 				if _, err := os.Stat(filepath.Join(out, file)); err != nil {
 					t.Errorf("build-ffmpeg.sh installed no %s: %v", file, err)
 				}
+			}
+			var bins []string
+			if entries, err := os.ReadDir(filepath.Join(out, "bin")); err == nil {
+				for _, entry := range entries {
+					bins = append(bins, entry.Name())
+				}
+			}
+			want := tt.programs
+			if want == nil {
+				want = []string{"ffmpeg", "ffprobe"}
+			}
+			if !slices.Equal(bins, want) {
+				t.Errorf("build-ffmpeg.sh installed %q in bin, want %q", bins, want)
 			}
 			if entries, err := os.ReadDir(filepath.Join(out, "doc", "ffmpeg")); err != nil || len(entries) != 2 {
 				t.Errorf("doc/ffmpeg holds %d files, want LICENSE.md and %s alone (%v)", len(entries), tt.copying, err)

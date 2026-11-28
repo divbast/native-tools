@@ -31,6 +31,47 @@
     },
     {
       "customType": "regex",
+      "description": "ARG OPENUR_VERSION and the ARG OPENUR_COMMIT beneath it, captured together, from Openur/ffprobe-static-build's tags, v9.1.0.534, each the FFmpeg release its patches are for and Openur's build: its digest is the commit the tag names, which the ffmpeg-servarr-patches stage checks out and checks the tag still names. The sha256 pins beneath them stay: a patch that changed fails the build until a person reads it and moves its pin. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG OPENUR_VERSION=(?<currentValue>\\S+)\\nARG OPENUR_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "Openur/ffprobe-static-build",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$",
+      "autoReplaceStringTemplate": "ARG OPENUR_VERSION={{{newValue}}}\nARG OPENUR_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG DAV1D_VERSION and the ARG DAV1D_COMMIT beneath it, captured together so one PR moves both, from dav1d's tags on VideoLAN's GitLab. Its digest is the commit the tag names, which the dav1d stage checks out and checks the tag still names. The versioning reads release tags alone, 1.5.5, so a pre-release tag never matches. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG DAV1D_VERSION=(?<currentValue>\\S+)\\nARG DAV1D_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "videolan/dav1d",
+      "datasourceTemplate": "gitlab-tags",
+      "registryUrlTemplate": "https://code.videolan.org",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG DAV1D_VERSION={{{newValue}}}\nARG DAV1D_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG MESON_VERSION and the ARG MESON_COMMIT beneath it, captured together, from mesonbuild/meson's tags: its digest is the commit the tag names, which the meson stage checks out and checks the tag still names. The versioning reads release tags alone, 1.12.1, so a release candidate such as 1.13.0rc1 never matches. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG MESON_VERSION=(?<currentValue>\\S+)\\nARG MESON_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "mesonbuild/meson",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG MESON_VERSION={{{newValue}}}\nARG MESON_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG NINJA_VERSION and the ARG NINJA_COMMIT beneath it, captured together, from ninja-build/ninja's tags: its digest is the commit the tag names, which the ninja stage checks out and checks the tag still names. The versioning reads release tags alone, v1.13.2. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG NINJA_VERSION=(?<currentValue>\\S+)\\nARG NINJA_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "ninja-build/ninja",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG NINJA_VERSION={{{newValue}}}\nARG NINJA_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
       "description": "Every package the Containerfile's stages install with apt, each pinned name=version on a line of its own, to Docker Hardened Images' own build: the toolchain's, each tool stage's headers and build tools, and the codec libraries ffmpeg-lidarr links in statically. They come from DHI's own Debian repository, the one those stages' apt reads alone, since the toolchain deletes Debian's sources, and whose amd64 and arm64 indexes carry the same versions. Most end +dhiN; a package of DHI's own may not. DHI deletes a superseded build, so a pin left behind fails the build until this moves it.",
       "managerFilePatterns": ["/^Containerfile$/"],
       "matchStrings": [" (?<depName>[a-z0-9][a-z0-9.+-]*)=(?<currentValue>[0-9][^\\s=;]*) \\\\"],
@@ -85,10 +126,25 @@
       }
     },
     {
-      "description": "FFmpeg's releases, majors among them, each merging once every check passes: each ffmpeg variant's stage fails on a component configure cannot build, on a version other than the tag's, on any difference between what it built and its variants/ffmpeg-<tag>.expect, on a TLS that does not verify the peer by default, and on a library a consumer's runtime does not ship.",
-      "matchDepNames": ["FFmpeg/FFmpeg"],
+      "description": "FFmpeg's releases, majors among them, and Openur's patches for them, in one PR when both move, each merging once every check passes: each ffmpeg variant's stage fails on a component configure cannot build, on a version other than the tag's, on any difference between what it built and its variants/ffmpeg-<tag>.expect, on a TLS that does not verify the peer by default, and on a library a consumer's runtime does not ship; and ffmpeg-servarr's on a release Openur has no patches for, on a patch whose sha256 is not its pin, and on a patch that no longer applies whole.",
+      "matchDepNames": ["FFmpeg/FFmpeg", "Openur/ffprobe-static-build"],
+      "groupName": "FFmpeg",
       "labels": ["ffmpeg"],
       "commitMessagePrefix": "ffmpeg:",
+      "automerge": true
+    },
+    {
+      "description": "dav1d's releases, majors among them, each merging once every check passes: the dav1d stage fails on a tag that no longer names its commit, on a meson.build that names another release, on a shared library installed or an object built without the stack protector's and FORTIFY_SOURCE's checks; and ffmpeg-servarr's on any difference between what it built and variants/ffmpeg-servarr.expect, on a COPYING that no longer gives BSD-2-Clause, and on a library a consumer's runtime does not ship. It moves ffmpeg-servarr's recipe alone.",
+      "matchDepNames": ["videolan/dav1d"],
+      "labels": ["ffmpeg"],
+      "commitMessagePrefix": "dav1d:",
+      "automerge": true
+    },
+    {
+      "description": "meson and ninja, which build dav1d and nothing a carrier holds, each in a PR of its own, merging once every check passes: each stage fails on a tag that no longer names its commit and on a program that reports another release, and dav1d's and ffmpeg-servarr's builds run all their checks with them. Each moves ffmpeg-servarr's recipe alone.",
+      "matchDepNames": ["mesonbuild/meson", "ninja-build/ninja"],
+      "labels": ["ffmpeg"],
+      "commitMessagePrefix": "build:",
       "automerge": true
     },
     {
