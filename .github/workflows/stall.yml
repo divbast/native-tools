@@ -32,7 +32,7 @@ concurrency:
 jobs:
   stall:
     name: stall
-    uses: divbast/ci/.github/workflows/stall.yml@884b8941ce8b243b9d90d10780f9a395ef681139 # v5.4.0
+    uses: divbast/ci/.github/workflows/stall.yml@5a35010a14a01aab0f407b98b550cecf0eee2c49 # v5.5.0
     with:
       checks: '["open","stuck","renovate","lookups","starved","flaky"]'
     # Everything stall.yml's job asks for, since a called job gets no more
@@ -78,7 +78,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.variants.outputs.publish) }}
-    uses: divbast/ci/.github/workflows/stall.yml@884b8941ce8b243b9d90d10780f9a395ef681139 # v5.4.0
+    uses: divbast/ci/.github/workflows/stall.yml@5a35010a14a01aab0f407b98b550cecf0eee2c49 # v5.5.0
     with:
       checks: '["slots"]'
       published: ghcr.io/divbast/${{ matrix.package }}:${{ matrix.tag }}
