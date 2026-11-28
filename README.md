@@ -109,13 +109,14 @@ Besides the tool's files, every carrier holds three records under
   five, `ffmpeg` and the DHI package of each codec library it links in,
   `libmp3lame-dev`, `libogg-dev`, `libopus-dev` and `libvorbis-dev`, each
   by its `pkg:deb/dhi` purl and the SHA-256 of its `.deb`, which differ
-  by architecture; `ffmpeg:servarr` two, `ffmpeg` and `dav1d`, by its CPE
-  and the commit it was built from, the `ffmpeg` component also naming
-  each patch under `pedigree.patches`, by its URL, and its SHA-256 as a
-  property; `unrar:latest` one; and
+  by architecture; `ffmpeg:servarr` two, `ffmpeg` and `dav1d`, each by
+  its CPE and the commit it was built from; `unrar:latest` one; and
   `mediainfo:latest` one for each
   of mediainfo, MediaInfoLib and ZenLib and one for each project's code
-  that MediaInfoLib bundles.
+  that MediaInfoLib bundles. In `ffmpeg:servarr`, the `ffmpeg` component
+  also names each patch applied to FFmpeg, under `pedigree.patches`, by
+  its URL at the pinned commit, and gives each patch's SHA-256 as a
+  property.
 
 Every ELF file in a carrier is position-independent, bound at load, has a
 read-only relocation table, and needs no library that the runtime of an

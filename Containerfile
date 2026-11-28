@@ -35,6 +35,10 @@
 # share in place of the toolchain, such as ffmpeg-source: so what one
 # variant alone reads, its libraries among them, is in its recipe alone.
 #
+# A stage that builds from a git repository fetches each pinned source with
+# build/fetch-commit.sh, copied in as fetch-commit: the commit alone, which
+# git checks against its hash, then its tag, peeled, which must name it.
+#
 # build/containerfile_test.go holds each variant's TARGET to that shape,
 # and RECIPE_SHA256 to the -records stages. A variant's recipe is what its
 # build reads, its stage chain from TARGET back, as native-tools-manifest
@@ -228,9 +232,10 @@ LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" 
 # switches name, and builds ffmpeg and ffprobe, side by side in /bin, or,
 # where the stage sets PROGRAMS=ffprobe, ffprobe alone. So
 # a variant's libraries are in its own stage alone, and an edit to them
-# republishes only that variant. Fetched by commit, which git checks
-# against its hash, and the tag asked for separately, peeled, since
-# FFmpeg's are annotated, so a tag moved upstream fails the build. FFmpeg
+# republishes only that variant. Fetched by fetch-commit: by commit,
+# which git checks against its hash, and the tag asked for separately,
+# peeled, since FFmpeg's are annotated, so a tag moved upstream fails the
+# build. FFmpeg
 # signs its tags; this does not check the signature, since a new key
 # would be a pin a person moves, and the commit pin already fixes the
 # content. .git goes once checked, so FFmpeg's version script reads the
@@ -239,25 +244,8 @@ FROM toolchain AS ffmpeg-source
 ARG FFMPEG_VERSION
 ARG FFMPEG_COMMIT
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN retry() { \
-        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
-        "$@"; \
-    }; \
-    git init -q /src; \
-    git -C /src remote add origin https://github.com/FFmpeg/FFmpeg.git; \
-    retry git -C /src fetch -q --depth 1 origin "${FFMPEG_COMMIT}"; \
-    git -C /src checkout -q --detach FETCH_HEAD; \
-    head=$(git -C /src rev-parse HEAD); \
-    test "${head}" = "${FFMPEG_COMMIT}"; \
-    retry git -C /src ls-remote origin \
-        "refs/tags/${FFMPEG_VERSION}" "refs/tags/${FFMPEG_VERSION}^{}" >/tmp/tag; \
-    tagged=$(awk -v tag="refs/tags/${FFMPEG_VERSION}" \
-        '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
-    if [[ "${tagged}" != "${FFMPEG_COMMIT}" ]]; then \
-        echo "tag ${FFMPEG_VERSION} names '${tagged}', the Containerfile pins ${FFMPEG_COMMIT}" >&2; \
-        exit 1; \
-    fi; \
-    rm -rf /src/.git
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://github.com/FFmpeg/FFmpeg.git "${FFMPEG_COMMIT}" "${FFMPEG_VERSION}" /src
 WORKDIR /src
 
 # FFmpeg for Bazarr, variants/ffmpeg-bazarr.env, whose ffsubsync looks
@@ -529,25 +517,8 @@ FROM toolchain AS meson
 ARG MESON_VERSION
 ARG MESON_COMMIT
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN retry() { \
-        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
-        "$@"; \
-    }; \
-    git init -q /opt/meson; \
-    git -C /opt/meson remote add origin https://github.com/mesonbuild/meson.git; \
-    retry git -C /opt/meson fetch -q --depth 1 origin "${MESON_COMMIT}"; \
-    git -C /opt/meson checkout -q --detach FETCH_HEAD; \
-    head=$(git -C /opt/meson rev-parse HEAD); \
-    test "${head}" = "${MESON_COMMIT}"; \
-    retry git -C /opt/meson ls-remote origin \
-        "refs/tags/${MESON_VERSION}" "refs/tags/${MESON_VERSION}^{}" >/tmp/tag; \
-    tagged=$(awk -v tag="refs/tags/${MESON_VERSION}" \
-        '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
-    if [[ "${tagged}" != "${MESON_COMMIT}" ]]; then \
-        echo "meson's tag ${MESON_VERSION} names '${tagged}', the Containerfile pins ${MESON_COMMIT}" >&2; \
-        exit 1; \
-    fi; \
-    rm -rf /opt/meson/.git; \
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://github.com/mesonbuild/meson.git "${MESON_COMMIT}" "${MESON_VERSION}" /opt/meson; \
     reported=$(python3 /opt/meson/meson.py --version); \
     if [[ "${reported}" != "${MESON_VERSION}" ]]; then \
         echo "meson reports ${reported}, not ${MESON_VERSION}" >&2; \
@@ -563,25 +534,8 @@ FROM toolchain AS ninja
 ARG NINJA_VERSION
 ARG NINJA_COMMIT
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN retry() { \
-        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
-        "$@"; \
-    }; \
-    git init -q /src/ninja; \
-    git -C /src/ninja remote add origin https://github.com/ninja-build/ninja.git; \
-    retry git -C /src/ninja fetch -q --depth 1 origin "${NINJA_COMMIT}"; \
-    git -C /src/ninja checkout -q --detach FETCH_HEAD; \
-    head=$(git -C /src/ninja rev-parse HEAD); \
-    test "${head}" = "${NINJA_COMMIT}"; \
-    retry git -C /src/ninja ls-remote origin \
-        "refs/tags/${NINJA_VERSION}" "refs/tags/${NINJA_VERSION}^{}" >/tmp/tag; \
-    tagged=$(awk -v tag="refs/tags/${NINJA_VERSION}" \
-        '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
-    if [[ "${tagged}" != "${NINJA_COMMIT}" ]]; then \
-        echo "ninja's tag ${NINJA_VERSION} names '${tagged}', the Containerfile pins ${NINJA_COMMIT}" >&2; \
-        exit 1; \
-    fi; \
-    rm -rf /src/ninja/.git
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://github.com/ninja-build/ninja.git "${NINJA_COMMIT}" "${NINJA_VERSION}" /src/ninja
 WORKDIR /src/ninja
 RUN --network=none CXXFLAGS="-fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fPIE" \
         LDFLAGS="-pie -Wl,-z,relro,-z,now" python3 configure.py --bootstrap \
@@ -610,29 +564,12 @@ ARG TARGETARCH
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 COPY --from=meson /opt/meson /opt/meson
 COPY --from=ninja /opt/ninja/ninja /usr/local/bin/ninja
-RUN retry() { \
-        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
-        "$@"; \
-    }; \
-    git init -q /src/dav1d; \
-    git -C /src/dav1d remote add origin https://code.videolan.org/videolan/dav1d.git; \
-    retry git -C /src/dav1d fetch -q --depth 1 origin "${DAV1D_COMMIT}"; \
-    git -C /src/dav1d checkout -q --detach FETCH_HEAD; \
-    head=$(git -C /src/dav1d rev-parse HEAD); \
-    test "${head}" = "${DAV1D_COMMIT}"; \
-    retry git -C /src/dav1d ls-remote origin \
-        "refs/tags/${DAV1D_VERSION}" "refs/tags/${DAV1D_VERSION}^{}" >/tmp/tag; \
-    tagged=$(awk -v tag="refs/tags/${DAV1D_VERSION}" \
-        '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
-    if [[ "${tagged}" != "${DAV1D_COMMIT}" ]]; then \
-        echo "dav1d's tag ${DAV1D_VERSION} names '${tagged}', the Containerfile pins ${DAV1D_COMMIT}" >&2; \
-        exit 1; \
-    fi; \
-    rm -rf /src/dav1d/.git; \
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://code.videolan.org/videolan/dav1d.git "${DAV1D_COMMIT}" "${DAV1D_VERSION}" /src/dav1d; \
     grep -Fqx "    version: '${DAV1D_VERSION}'," /src/dav1d/meson.build
-# Every object dav1d builds must call the stack protector's and
-# FORTIFY_SOURCE's checks, or the flags did not reach it; and only the
-# static library may be installed.
+# At least one object dav1d builds must call the stack protector's check,
+# and at least one a FORTIFY_SOURCE check, so the flags reached the build;
+# and only the static library may be installed.
 RUN --network=none case "${TARGETARCH}" in \
         amd64) asm=false ;; \
         arm64) asm=true ;; \
@@ -670,24 +607,8 @@ ARG OPENUR_COMMIT
 ARG OPENUR_DTS_ES_SHA256
 ARG OPENUR_CODEC_TAG_SHA256
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN retry() { \
-        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
-        "$@"; \
-    }; \
-    git init -q /src/openur; \
-    git -C /src/openur remote add origin https://github.com/Openur/ffprobe-static-build.git; \
-    retry git -C /src/openur fetch -q --depth 1 origin "${OPENUR_COMMIT}"; \
-    git -C /src/openur checkout -q --detach FETCH_HEAD; \
-    head=$(git -C /src/openur rev-parse HEAD); \
-    test "${head}" = "${OPENUR_COMMIT}"; \
-    retry git -C /src/openur ls-remote origin \
-        "refs/tags/${OPENUR_VERSION}" "refs/tags/${OPENUR_VERSION}^{}" >/tmp/tag; \
-    tagged=$(awk -v tag="refs/tags/${OPENUR_VERSION}" \
-        '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
-    if [[ "${tagged}" != "${OPENUR_COMMIT}" ]]; then \
-        echo "Openur's tag ${OPENUR_VERSION} names '${tagged}', the Containerfile pins ${OPENUR_COMMIT}" >&2; \
-        exit 1; \
-    fi; \
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://github.com/Openur/ffprobe-static-build.git "${OPENUR_COMMIT}" "${OPENUR_VERSION}" /src/openur; \
     if [[ ! "${FFMPEG_VERSION}" =~ ^n([0-9]+)\.([0-9]+) ]]; then \
         echo "FFMPEG_VERSION ${FFMPEG_VERSION} names no release" >&2; \
         exit 1; \
@@ -732,9 +653,9 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
     && rm -rf /var/lib/apt/lists/*
-# Each patch must apply whole, with no offset, fuzz or reject: git apply
-# refuses anything less, so an FFmpeg the patches no longer fit fails the
-# build here. One command a line, not joined by &&: bash ignores -e in a
+# Each patch must apply whole, with no fuzz: every context line must
+# match, though git apply accepts a hunk at an offset. It refuses anything
+# less, so an FFmpeg the patches no longer fit fails the build here. One command a line, not joined by &&: bash ignores -e in a
 # loop that is part of an && list.
 COPY --from=ffmpeg-servarr-patches /patches/ /tmp/patches/
 RUN test "$(wc -l </tmp/patches/series)" -eq 2; \
@@ -746,12 +667,16 @@ COPY --from=dav1d /opt/dav1d /opt/dav1d
 COPY --chmod=0755 build/build-ffmpeg.sh /usr/local/bin/build-ffmpeg
 # The variant's lists, declared here, after the fetch and the libraries,
 # so that a change to one reruns configure and make and nothing before.
-# ffprobe alone runs no encoder, muxer or filter, so the stage reads no
-# such list.
+# ffprobe alone runs no encoder, muxer or filter, and the variant's file
+# sets none of those lists; they are declared all the same, so that a file
+# that set one would reach build-ffmpeg, which refuses it.
 ARG FFMPEG_ENABLE_DEMUXERS
 ARG FFMPEG_ENABLE_DECODERS
+ARG FFMPEG_ENABLE_ENCODERS
+ARG FFMPEG_ENABLE_MUXERS
 ARG FFMPEG_ENABLE_PARSERS
 ARG FFMPEG_ENABLE_BSFS
+ARG FFMPEG_ENABLE_FILTERS
 ARG FFMPEG_ENABLE_PROTOCOLS
 # Again, the same shell: hadolint reads the RUN below as POSIX sh after an
 # ARG, which BuildKit does not
@@ -796,7 +721,7 @@ with open("/tmp/patches/series", encoding="utf-8") as f:
         file, sha256 = line.split()
         os.makedirs("/out/doc/ffmpeg/patches", exist_ok=True)
         shutil.copyfile(f"/tmp/patches/{file}", f"/out/doc/ffmpeg/patches/{file}")
-        patches.append({"type": "unofficial", "diff": {"url": f"https://github.com/Openur/ffprobe-static-build/blob/{openur}/patches/{file}"}})
+        patches.append({"type": "unofficial", "diff": {"url": f"https://raw.githubusercontent.com/Openur/ffprobe-static-build/{openur}/patches/{file}"}})
         properties.append({"name": f"io.github.divbast.patch.sha256:{file}", "value": sha256})
 notice = "/opt/dav1d/share/doc/dav1d/COPYING"
 with open(notice, encoding="utf-8") as f:
@@ -881,34 +806,14 @@ RUN apt-get update \
         libtool=2.5.4-4+deb13u0+dhi1 \
         zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
     && rm -rf /var/lib/apt/lists/*
-# Each fetched by commit, which git checks against its hash, and its tag
-# asked for separately, peeled, so a tag moved upstream fails the build.
-# The three sit side by side in /src, where each one's build looks for
-# the others. .git goes once checked.
-RUN retry() { \
-        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
-        "$@"; \
-    }; \
-    fetch() { \
-        local repo="$1" tag="$2" commit="$3" head tagged; \
-        git init -q "/src/${repo}"; \
-        git -C "/src/${repo}" remote add origin "https://github.com/MediaArea/${repo}.git"; \
-        retry git -C "/src/${repo}" fetch -q --depth 1 origin "${commit}"; \
-        git -C "/src/${repo}" checkout -q --detach FETCH_HEAD; \
-        head=$(git -C "/src/${repo}" rev-parse HEAD); \
-        test "${head}" = "${commit}"; \
-        retry git -C "/src/${repo}" ls-remote origin "refs/tags/${tag}" "refs/tags/${tag}^{}" >/tmp/tag; \
-        tagged=$(awk -v tag="refs/tags/${tag}" \
-            '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
-        if [[ "${tagged}" != "${commit}" ]]; then \
-            echo "${repo}'s tag ${tag} names '${tagged}', the Containerfile pins ${commit}" >&2; \
-            exit 1; \
-        fi; \
-        rm -rf "/src/${repo}/.git"; \
-    }; \
-    fetch ZenLib "${ZENLIB_VERSION}" "${ZENLIB_COMMIT}"; \
-    fetch MediaInfoLib "${MEDIAINFOLIB_VERSION}" "${MEDIAINFOLIB_COMMIT}"; \
-    fetch MediaInfo "${MEDIAINFO_VERSION}" "${MEDIAINFO_COMMIT}"
+# Each fetched by fetch-commit: by commit, which git checks against its
+# hash, and its tag asked for separately, peeled, so a tag moved upstream
+# fails the build. The three sit side by side in /src, where each one's
+# build looks for the others. .git goes once checked.
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://github.com/MediaArea/ZenLib.git "${ZENLIB_COMMIT}" "${ZENLIB_VERSION}" /src/ZenLib; \
+    fetch-commit https://github.com/MediaArea/MediaInfoLib.git "${MEDIAINFOLIB_COMMIT}" "${MEDIAINFOLIB_VERSION}" /src/MediaInfoLib; \
+    fetch-commit https://github.com/MediaArea/MediaInfo.git "${MEDIAINFO_COMMIT}" "${MEDIAINFO_VERSION}" /src/MediaInfo
 # Every build step runs with no network, so nothing is downloaded behind
 # the pins: MediaArea's configure scripts fetch zlib or curl when they find
 # none. A stack protector and FORTIFY_SOURCE everywhere; each configure

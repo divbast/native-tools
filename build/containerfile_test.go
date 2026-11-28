@@ -253,3 +253,65 @@ func TestCheckELFStageHoldsEveryRuntimeTree(t *testing.T) {
 		t.Errorf("the check-elf stage holds\n\t%q\nnot\n\t%q", got, want)
 	}
 }
+
+// ffmpegListArgs are the lists build-ffmpeg reads, each an ARG.
+var ffmpegListArgs = []string{
+	"FFMPEG_ENABLE_DEMUXERS", "FFMPEG_ENABLE_DECODERS", "FFMPEG_ENABLE_ENCODERS", "FFMPEG_ENABLE_MUXERS",
+	"FFMPEG_ENABLE_PARSERS", "FFMPEG_ENABLE_BSFS", "FFMPEG_ENABLE_FILTERS", "FFMPEG_ENABLE_PROTOCOLS",
+}
+
+// ffmpegListProblems reports each stage that runs build-ffmpeg without
+// first declaring every list it reads as an ARG. A RUN sees only the ARGs
+// its stage declares, so a list a variant's file set but its stage did
+// not declare would reach build-ffmpeg unset: an ffprobe-only stage would
+// then pass its guard against an encoder, muxer or filter list, and any
+// other would fail as though the list were empty.
+func ffmpegListProblems(containerfile string) []string {
+	var problems []string
+	for _, s := range stages(containerfile) {
+		declared := map[string]bool{}
+		for _, line := range s.lines {
+			fields := strings.Fields(line)
+			switch {
+			case len(fields) == 2 && fields[0] == "ARG":
+				declared[fields[1]] = true
+			case len(fields) > 0 && fields[0] == "RUN" && strings.Contains(line, "build-ffmpeg "):
+				for _, arg := range ffmpegListArgs {
+					if !declared[arg] {
+						problems = append(problems, fmt.Sprintf("the stage %s runs build-ffmpeg without declaring ARG %s first", s.name, arg))
+					}
+				}
+			}
+		}
+	}
+	return problems
+}
+
+// TestFFmpegStagesDeclareEveryList checks ffmpegListProblems against the
+// Containerfile, and against a stage written each way it refuses.
+func TestFFmpegStagesDeclareEveryList(t *testing.T) {
+	t.Parallel()
+	for _, problem := range ffmpegListProblems(read(t, "../Containerfile")) {
+		t.Error(problem)
+	}
+	var good strings.Builder
+	good.WriteString("FROM ffmpeg-source AS ffmpeg-x\n")
+	for _, arg := range ffmpegListArgs {
+		good.WriteString("ARG " + arg + "\n")
+	}
+	good.WriteString("RUN PROGRAMS=ffprobe build-ffmpeg --disable-network\n")
+	if got := ffmpegListProblems(good.String()); len(got) != 0 {
+		t.Fatalf("refuses a stage that declares every list: %q", got)
+	}
+	for name, mutant := range map[string]string{
+		"no encoder list":      strings.Replace(good.String(), "ARG FFMPEG_ENABLE_ENCODERS\n", "", 1),
+		"a list declared late": strings.Replace(good.String(), "ARG FFMPEG_ENABLE_FILTERS\n", "", 1) + "ARG FFMPEG_ENABLE_FILTERS\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if len(ffmpegListProblems(mutant)) == 0 {
+				t.Error("passes a stage with " + name)
+			}
+		})
+	}
+}

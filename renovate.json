@@ -134,7 +134,7 @@
       "automerge": true
     },
     {
-      "description": "dav1d's releases, majors among them, each merging once every check passes: the dav1d stage fails on a tag that no longer names its commit, on a meson.build that names another release, on a shared library installed or an object built without the stack protector's and FORTIFY_SOURCE's checks; and ffmpeg-servarr's on any difference between what it built and variants/ffmpeg-servarr.expect, on a COPYING that no longer gives BSD-2-Clause, and on a library a consumer's runtime does not ship. It moves ffmpeg-servarr's recipe alone.",
+      "description": "dav1d's releases, majors among them, each merging once every check passes: the dav1d stage fails on a tag that no longer names its commit, on a meson.build that names another release, on a shared library installed, or on a library in which no object calls the stack protector's check or no object a FORTIFY_SOURCE check; and ffmpeg-servarr's on any difference between what it built and variants/ffmpeg-servarr.expect, on a COPYING that no longer gives BSD-2-Clause, and on a library a consumer's runtime does not ship. It moves ffmpeg-servarr's recipe alone.",
       "matchDepNames": ["videolan/dav1d"],
       "labels": ["ffmpeg"],
       "commitMessagePrefix": "dav1d:",
