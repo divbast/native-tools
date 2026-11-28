@@ -141,6 +141,31 @@ func TestFromRecords(t *testing.T) {
 	}
 }
 
+// TestFromRecordsIdentifiers reads each way a component may name what a
+// scanner matches it by: a purl, a cpe, or both, each well formed.
+func TestFromRecordsIdentifiers(t *testing.T) {
+	t.Parallel()
+	ff := records(t)
+	const cpe = `"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`
+	for name, replacement := range map[string]string{
+		"cpe":                cpe,
+		"purl-github":        `"purl": "pkg:github/FFmpeg/FFmpeg@n9.1",`,
+		"purl-generic":       `"purl": "pkg:generic/aes-gladman",`,
+		"purl-version-only":  `"purl": "pkg:generic/base64@R1",`,
+		"purl-qualified":     `"purl": "pkg:generic/ffmpeg@9.1?download_url=https%3A%2F%2Fffmpeg.org#libavcodec",`,
+		"purl-escaped":       `"purl": "pkg:generic/ff%20mpeg@9.1%2Bdfsg",`,
+		"purl-and-cpe":       `"purl": "pkg:github/ffmpeg/ffmpeg@n9.1",` + cpe,
+		"purl-type-with-dot": `"purl": "pkg:c.pp+x-y/ffmpeg@9.1",`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := manifest.FromRecords(rootOf(t, edited(t, ff, "sbom.cdx.json", cpe, replacement))); err != nil {
+				t.Errorf("FromRecords() with %s = %v, want it read", replacement, err)
+			}
+		})
+	}
+}
+
 // TestFromRecordsSources reads each way a component names its source: a
 // tarball's sha256, as unrar's does, a commit, as FFmpeg's does, and both;
 // and a licence given by SPDX id, by name, and as two entries.
@@ -236,6 +261,17 @@ func TestFromRecordsRefuses(t *testing.T) {
 		{name: "component-short-commit", files: sbom(ffmpegCommit, ffmpegCommit[:12]), want: ffmpegCommit[:12], schema: full},
 		{name: "component-another-hash", files: sbom(`"pedigree": {`, `"hashes": [{"alg": "SHA-1", "content": "aa"}], "pedigree": {`), want: "SHA-1", schema: full},
 		{name: "no-component-for-the-package", files: sbom(`"name": "ffmpeg"`, `"name": "libav"`), want: "ffmpeg", schema: full},
+		{name: "component-neither-purl-nor-cpe", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, ``), want: "neither a purl nor a cpe", schema: full},
+		{name: "purl-without-scheme", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"purl": "github/FFmpeg/FFmpeg@n9.1",`), want: "purl", schema: full},
+		{name: "purl-without-type", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"purl": "pkg:ffmpeg",`), want: "purl", schema: full},
+		{name: "purl-type-with-a-digit-first", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"purl": "pkg:7z/ffmpeg@9.1",`), want: "purl", schema: full},
+		{name: "purl-type-with-a-space", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"purl": "pkg:gen eric/ffmpeg@9.1",`), want: "purl", schema: full},
+		{name: "purl-without-name", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"purl": "pkg:github/FFmpeg/@9.1",`), want: "purl", schema: full},
+		{name: "purl-empty-namespace-segment", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"purl": "pkg:github/FFmpeg//FFmpeg@9.1",`), want: "purl", schema: full},
+		{name: "purl-empty-version", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"purl": "pkg:generic/ffmpeg@",`), want: "purl", schema: full},
+		{name: "purl-bad-escape", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"purl": "pkg:generic/ff%zzmpeg@9.1",`), want: "purl", schema: full},
+		{name: "cpe-not-2.3", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"cpe": "cpe:/a:ffmpeg:ffmpeg:9.1",`), want: "cpe", schema: full},
+		{name: "cpe-too-few-fields", files: sbom(`"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",`, `"cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1",`), want: "cpe", schema: full},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -88,8 +88,9 @@ Besides the tool's files, every carrier holds three records under
   `/bin/ffprobe`;
 - `sbom.cdx.json`: a CycloneDX document whose `components` are what the
   tool was built from, each with its version, its licence and its source (a
-  SHA-256 under `hashes`, or a commit under `pedigree.commits`). One
-  component is named for the package. `ffmpeg:bazarr` holds one component,
+  SHA-256 under `hashes`, or a commit under `pedigree.commits`), and a
+  `purl` or a `cpe`, which a scanner matches it by. One component is named
+  for the package. `ffmpeg:bazarr` holds one component,
   `unrar:latest` one, and `mediainfo:latest` one for each of mediainfo,
   MediaInfoLib and ZenLib and one for each project's code that MediaInfoLib
   bundles.

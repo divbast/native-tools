@@ -19,7 +19,8 @@
 #     `check-elf /out/<path> /<path> >>/records/needs.txt`; then writes
 #     /records/sbom.cdx.json, the CycloneDX components it built, each with
 #     its version, licence and source (a SHA-256 under hashes, or a commit
-#     under pedigree.commits), one of them named for the package
+#     under pedigree.commits), and a purl or a cpe, which divbast-scan
+#     matches it by; one of them named for the package
 #   FROM <tool> AS <tool>-records
 #     declares PACKAGE, TAG, TARGETARCH, TOOLCHAIN_IMAGE and
 #     RECIPE_SHA256, copies build/records.sh in and runs it, which writes
@@ -493,11 +494,12 @@ RUN install -d /records \
 # missing or no longer holds its notice, and if ThirdParty gains or loses
 # a directory. Each one's licence is what its notice, or the debian/copyright
 # of the project bundling it, names, and its version what its source
-# states, or "unstated".
+# states, or "unstated"; and a purl, pkg:github when its source names its
+# repository and pkg:generic otherwise, with the version only when stated.
 RUN python3 - "${MEDIAINFO_VERSION#v}" "${MEDIAINFO_COMMIT}" \
         "${MEDIAINFOLIB_VERSION#v}" "${MEDIAINFOLIB_COMMIT}" \
         "${ZENLIB_VERSION#v}" "${ZENLIB_COMMIT}" >/records/sbom.cdx.json <<'EOF'
-import json, os, re, shutil, sys
+import json, os, re, shutil, sys, urllib.parse
 mediainfo, mediainfo_commit, mil, mil_commit, zen, zen_commit = sys.argv[1:]
 THIRDPARTY = "/src/MediaInfoLib/Source/ThirdParty"
 
@@ -553,6 +555,15 @@ bundled = {
     "int128": ("/src/ZenLib/Source/ZenLib", ["int128u.h", "int128s.h"], "Copyright (C) 2005, Jan Ringos", spdx("Zlib"),
                ("int128u.h", r"Version: ([0-9.]+)", lambda m: m[1])),
 }
+# The components whose source names its upstream repository on GitHub,
+# by the file that names it: each one's purl is pkg:github/<owner>/<repo>.
+# Every other is pkg:generic/<name>. Each carries @<version> only when its
+# source states one, so a scanner can match it, and divbast-scan refuses
+# a component with neither a purl nor a cpe.
+upstream = {
+    "fmt": ("base.h", "fmtlib/fmt"),
+    "tinyxml2": ("tinyxml2.cpp", "leethomason/tinyxml2"),
+}
 found = {entry.name for entry in os.scandir(THIRDPARTY) if entry.is_dir()}
 expected = {os.path.basename(d) for d, *_ in bundled.values() if d.startswith(THIRDPARTY)}
 if found != expected:
@@ -581,11 +592,21 @@ for name, (directory, notices, phrase, licence, stated) in bundled.items():
         if not match:
             fail(f"{directory}/{file} no longer states {name}'s version as {pattern!r}")
         version = form(match)
+    purl = f"pkg:generic/{urllib.parse.quote(name, safe='')}"
+    if name in upstream:
+        file, github = upstream[name]
+        with open(f"{directory}/{file}", encoding="utf-8", errors="replace") as f:
+            if f"github.com/{github}/" not in f.read():
+                fail(f"{directory}/{file} no longer names github.com/{github}, which {name}'s purl gives as its repository")
+        purl = f"pkg:github/{github.lower()}"
+    if version != "unstated":
+        purl += f"@{urllib.parse.quote(version, safe='')}"
     repo, commit = ("ZenLib", zen_commit) if directory.startswith("/src/ZenLib/") else ("MediaInfoLib", mil_commit)
     components.append({
         "type": "library",
         "name": name,
         "version": version,
+        "purl": purl,
         "description": f"bundled in {repo}, {directory.removeprefix(f'/src/{repo}/')}",
         "licenses": [licence],
         "pedigree": commits(repo, commit),

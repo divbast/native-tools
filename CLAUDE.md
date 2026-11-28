@@ -86,8 +86,9 @@ this project's one record of LLM involvement.
   the records under `/records/`: `build-info.txt` (records.sh: package,
   tag, arch, the toolchain by digest, the recipe), `needs.txt`
   (check-elf's lines) and `sbom.cdx.json` (the CycloneDX components the
-  tool was built from, each with its version, licence and source, one of
-  them named for the package). `build/containerfile_test.go` holds each
+  tool was built from, each with its version, licence and source, and a
+  purl or a cpe for scanners to match it by, one of them named for the
+  package). `build/containerfile_test.go` holds each
   variant's `TARGET` to that shape
 - **The manifest holds how a carrier was built, not when.** The variant,
   the arch, the toolchain digest, the recipe, each component and each
