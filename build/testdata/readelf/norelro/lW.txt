@@ -1,0 +1,29 @@
+
+Elf file type is DYN (Position-Independent Executable file)
+Entry point 0x700
+There are 9 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align
+  PHDR           0x000040 0x0000000000000040 0x0000000000000040 0x0001f8 0x0001f8 R   0x8
+  INTERP         0x00025c 0x000000000000025c 0x000000000000025c 0x00001b 0x00001b R   0x1
+      [Requesting program interpreter: /lib/ld-linux-aarch64.so.1]
+  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x00095c 0x00095c R E 0x10000
+  LOAD           0x000960 0x0000000000010960 0x0000000000010960 0x000298 0x0002a0 RW  0x10000
+  DYNAMIC        0x000970 0x0000000000010970 0x0000000000010970 0x000200 0x000200 RW  0x8
+  NOTE           0x000238 0x0000000000000238 0x0000000000000238 0x000024 0x000024 R   0x4
+  NOTE           0x00093c 0x000000000000093c 0x000000000000093c 0x000020 0x000020 R   0x4
+  GNU_EH_FRAME   0x00084c 0x000000000000084c 0x000000000000084c 0x00003c 0x00003c R   0x4
+  GNU_STACK      0x000000 0x0000000000000000 0x0000000000000000 0x000000 0x000000 RW  0x10
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     
+   01     .interp 
+   02     .note.gnu.build-id .interp .gnu.hash .dynsym .dynstr .gnu.version .gnu.version_r .rela.dyn .rela.plt .init .plt .text .fini .rodata .eh_frame_hdr .eh_frame .note.ABI-tag 
+   03     .init_array .fini_array .dynamic .got .got.plt .data .bss 
+   04     .dynamic 
+   05     .note.gnu.build-id 
+   06     .note.ABI-tag 
+   07     .eh_frame_hdr 
+   08     
