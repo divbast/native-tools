@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -194,6 +195,12 @@ var (
 	byDigest    = regexp.MustCompile(`@(sha256:[0-9a-f]{64})$`)
 	packageName = regexp.MustCompile(`^[a-z0-9]+$`)
 	tagName     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	// purlType is a package URL's type: ASCII letters, digits, '.', '+'
+	// and '-', not starting with a digit, as the purl specification says.
+	purlType = regexp.MustCompile(`^[A-Za-z.+-][A-Za-z0-9.+-]*$`)
+	// cpe23 is a CPE 2.3 formatted string: the prefix, then the part and
+	// ten more attributes, none empty, each ':' within one escaped.
+	cpe23 = regexp.MustCompile(`^cpe:2\.3:[aho*-](:(\\.|[^:\\])+){10}$`)
 )
 
 // parseBuildInfo reads build-info.txt, records.sh's key=value lines, into
@@ -309,6 +316,8 @@ type sbom struct {
 	Components []struct {
 		Name     string `json:"name"`
 		Version  string `json:"version"`
+		PURL     string `json:"purl"`
+		CPE      string `json:"cpe"`
 		Licenses []struct {
 			Expression string `json:"expression"`
 			License    struct {
@@ -330,7 +339,9 @@ type sbom struct {
 
 // parseSBOM reads sbom.cdx.json, the CycloneDX components the carrier's
 // tool was built from: each with a name, a version, a licence and its
-// source, as a SHA-256 of a tarball or a commit of a checkout.
+// source, as a SHA-256 of a tarball or a commit of a checkout; and a purl
+// or a cpe, well formed, since divbast-scan refuses a component with
+// neither, and a scanner drops one whose purl it cannot parse.
 func parseSBOM(data []byte) (map[string]Component, error) {
 	var doc sbom
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -346,7 +357,8 @@ func parseSBOM(data []byte) (map[string]Component, error) {
 	}
 	components := map[string]Component{}
 	var errs []error
-	for i, c := range doc.Components {
+	for i := range doc.Components {
+		c := &doc.Components[i]
 		at := fmt.Sprintf("%s: component %d (%q)", recordSBOM, i+1, c.Name)
 		var sources, licences []string
 		for _, h := range c.Hashes {
@@ -380,6 +392,12 @@ func parseSBOM(data []byte) (map[string]Component, error) {
 			errs = append(errs, fmt.Errorf("%s: no licence", at))
 		case len(sources) == 0:
 			errs = append(errs, fmt.Errorf("%s: no source, neither a SHA-256 nor a commit", at))
+		case c.PURL == "" && c.CPE == "":
+			errs = append(errs, fmt.Errorf("%s: neither a purl nor a cpe, so no scanner can match it", at))
+		case c.PURL != "" && !validPURL(c.PURL):
+			errs = append(errs, fmt.Errorf("%s: the purl %q is not a package URL", at, c.PURL))
+		case c.CPE != "" && !cpe23.MatchString(c.CPE):
+			errs = append(errs, fmt.Errorf("%s: the cpe %q is not a CPE 2.3 formatted string", at, c.CPE))
 		default:
 			slices.Sort(sources)
 			components[c.Name] = Component{Version: c.Version, Source: strings.Join(sources, ","), License: strings.Join(licences, " AND ")}
@@ -527,4 +545,37 @@ func Changes(pairs map[string]Pair) (string, error) {
 		return "", err
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// validPURL reports whether p reads as a package URL, as the purl
+// specification gives its form: pkg:, a type, an optional namespace and a
+// name, each segment percent-encoded and none empty, then optionally
+// @version, ?qualifiers and #subpath. Scanners drop a component whose
+// purl they cannot parse, and a scan of an SBOM that has lost one proves
+// nothing about it.
+func validPURL(p string) bool {
+	rest, ok := strings.CutPrefix(p, "pkg:")
+	if !ok {
+		return false
+	}
+	rest, _, _ = strings.Cut(rest, "#")
+	rest, _, _ = strings.Cut(rest, "?")
+	rest = strings.Trim(rest, "/")
+	typ, path, ok := strings.Cut(rest, "/")
+	if !ok || !purlType.MatchString(typ) {
+		return false
+	}
+	if i := strings.LastIndex(path, "@"); i >= 0 {
+		version := path[i+1:]
+		if _, err := url.PathUnescape(version); err != nil || version == "" {
+			return false
+		}
+		path = path[:i]
+	}
+	for segment := range strings.SplitSeq(path, "/") {
+		if _, err := url.PathUnescape(segment); err != nil || segment == "" {
+			return false
+		}
+	}
+	return true
 }
