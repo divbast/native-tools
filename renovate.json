@@ -1,0 +1,117 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>divbast/renovate-config"],
+  "customDatasources": {
+    "rarlab": {
+      "description": "unrar's source tarballs, as RARLAB's own download page for extras links them: RARLAB publishes no feed and no checksums, and the page links the newest tarball, betas included. Each link is a release; extractVersion below keeps the unrarsrc-<n>.tar.gz ones and their counter-style names.",
+      "defaultRegistryUrlTemplate": "https://www.rarlab.com/rar_add.htm",
+      "format": "html"
+    }
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "ARG UNRAR_VERSION, the name of the unrar tarball RARLAB links, from the rarlab datasource above, and the ARG UNRAR_SHA256 beneath it, which the update empties: go run ./cmd/divbast-pins fills an empty one in, in the same PR, from the tarball RARLAB serves then, and never rewrites a set one, so a different file under the same name fails every later run instead of being taken. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG UNRAR_VERSION=(?<currentValue>\\S+)\\nARG UNRAR_SHA256=[0-9a-f]*\\n"],
+      "depNameTemplate": "unrar",
+      "datasourceTemplate": "custom.rarlab",
+      "versioningTemplate": "loose",
+      "autoReplaceStringTemplate": "ARG UNRAR_VERSION={{{newValue}}}\nARG UNRAR_SHA256=\n"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG FFMPEG_VERSION and the ARG FFMPEG_COMMIT beneath it, captured together so one PR moves both, from FFmpeg's tags. Its digest is the commit the tag names, which the ffmpeg stage checks out and checks the tag still names. The versioning reads release tags alone, n9.0.3 or n9.1, so a development tag such as n9.1-dev never matches. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG FFMPEG_VERSION=(?<currentValue>\\S+)\\nARG FFMPEG_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "FFmpeg/FFmpeg",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^n(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG FFMPEG_VERSION={{{newValue}}}\nARG FFMPEG_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG ZENLIB_VERSION and the ARG ZENLIB_COMMIT beneath it, captured together, from MediaArea/ZenLib's tags: its digest is the commit the tag names, which the mediainfo stage checks out and checks the tag still names. The versioning reads release tags alone, v0.4.41, so MediaArea's older tag shapes never match. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG ZENLIB_VERSION=(?<currentValue>\\S+)\\nARG ZENLIB_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "MediaArea/ZenLib",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG ZENLIB_VERSION={{{newValue}}}\nARG ZENLIB_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG MEDIAINFOLIB_VERSION and the ARG MEDIAINFOLIB_COMMIT beneath it, captured together, from MediaArea/MediaInfoLib's tags: its digest is the commit the tag names, which the mediainfo stage checks out and checks the tag still names. The versioning reads release tags alone, v26.10, so MediaArea's older tag shapes never match. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG MEDIAINFOLIB_VERSION=(?<currentValue>\\S+)\\nARG MEDIAINFOLIB_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "MediaArea/MediaInfoLib",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG MEDIAINFOLIB_VERSION={{{newValue}}}\nARG MEDIAINFOLIB_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG MEDIAINFO_VERSION and the ARG MEDIAINFO_COMMIT beneath it, captured together, from MediaArea/MediaInfo's tags: its digest is the commit the tag names, which the mediainfo stage checks out and checks the tag still names. The versioning reads release tags alone, v26.10, so MediaArea's older tag shapes never match. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG MEDIAINFO_VERSION=(?<currentValue>\\S+)\\nARG MEDIAINFO_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "MediaArea/MediaInfo",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG MEDIAINFO_VERSION={{{newValue}}}\nARG MEDIAINFO_COMMIT={{{newDigest}}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "unrar's tarballs, betas included, which RARLAB's page links, newest first. Each merges once green, on the checksum of what RARLAB served when the PR was made, which the repository's own command writes into the UNRAR_SHA256 the update emptied.",
+      "matchDepNames": ["unrar"],
+      "extractVersion": "unrarsrc-(?<version>[0-9.]+)\\.tar\\.gz$",
+      "ignoreUnstable": false,
+      "labels": ["unrar"],
+      "commitMessagePrefix": "unrar:",
+      "automerge": true,
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/divbast-pins"],
+        "fileFilters": ["Containerfile"],
+        "executionMode": "branch",
+        "installTools": { "golang": {} }
+      }
+    },
+    {
+      "description": "FFmpeg's releases, majors among them, each merging once every check passes: the ffmpeg stage fails on a component configure cannot build, on a version other than the tag's, on any difference between what it built and variants/ffmpeg-bazarr.expect, on a TLS that does not verify the peer by default, and on a library a consumer's runtime does not ship.",
+      "matchDepNames": ["FFmpeg/FFmpeg"],
+      "labels": ["ffmpeg"],
+      "commitMessagePrefix": "ffmpeg:",
+      "automerge": true
+    },
+    {
+      "description": "MediaInfo's three sources, ZenLib, MediaInfoLib and the MediaInfo command line, in one PR whatever each update is, since MediaInfoLib and MediaInfo release together and the program is built from all three. Each merges once every check passes: the mediainfo stage fails on a tag that no longer names its commit, on configure taking a library this build does not ship, on a program or library that does not report MediaInfoLib's release, on a library ctypes cannot load, and on a library a consumer's runtime does not ship.",
+      "matchDepNames": ["MediaArea/ZenLib", "MediaArea/MediaInfoLib", "MediaArea/MediaInfo"],
+      "groupName": "MediaInfo",
+      "separateMajorMinor": false,
+      "labels": ["mediainfo"],
+      "commitMessagePrefix": "mediainfo:",
+      "automerge": true
+    },
+    {
+      "description": "The toolchain and the Python 3.13 runtime tree stay on Python 3.13, the release Bazarr runs on, moving only within it. Renovate would otherwise move both to the newest Python DHI builds, and check-elf would no longer read the runtime Bazarr ships.",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["dhi.io/python"],
+      "matchCurrentValue": "/^3\\.13\\./",
+      "allowedVersions": "<3.14"
+    },
+    {
+      "description": "The Python 3.15 runtime tree stays on Python 3.15, the release SABnzbd and Calibre run on, moving only within it, so that RUNTIME_PYTHON315 and the tree check-elf reads under that name hold what they say. It moves to a newer Python with those images.",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["dhi.io/python"],
+      "matchCurrentValue": "/^3\\.15\\./",
+      "allowedVersions": "<3.16"
+    },
+    {
+      "description": "The ASP.NET Core runtime tree stays on .NET 10, the release Sonarr, Radarr and Lidarr run on, moving only within it. It moves to a newer major with those images.",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["dhi.io/aspnetcore"],
+      "matchCurrentValue": "/^10\\./",
+      "allowedVersions": "<11"
+    }
+  ]
+}

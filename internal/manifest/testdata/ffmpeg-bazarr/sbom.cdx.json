@@ -1,0 +1,35 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "components": [
+    {
+      "type": "application",
+      "name": "ffmpeg",
+      "version": "9.1",
+      "cpe": "cpe:2.3:a:ffmpeg:ffmpeg:9.1:*:*:*:*:*:*:*",
+      "licenses": [
+        {
+          "expression": "LGPL-2.1-or-later"
+        }
+      ],
+      "pedigree": {
+        "commits": [
+          {
+            "uid": "9b1e5a7c3d2f4e6a8b0c1d3e5f7a9b2c4d6e8f01"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "path",
+          "value": "/bin/ffmpeg"
+        },
+        {
+          "name": "path",
+          "value": "/bin/ffprobe"
+        }
+      ]
+    }
+  ]
+}

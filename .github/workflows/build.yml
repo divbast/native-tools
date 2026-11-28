@@ -1,0 +1,539 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# Builds each variant's carrier for both architectures, checks it, and from
+# main publishes it as ghcr.io/divbast/<package>:<tag>, attested by this
+# workflow. Apps copy a tool from that tag by digest, once their CI has
+# verified the attestation with
+#
+#   gh attestation verify oci://ghcr.io/divbast/<package>@sha256:<digest> \
+#     --repo divbast/native-tools \
+#     --signer-workflow divbast/native-tools/.github/workflows/build.yml@refs/heads/main \
+#     --source-ref refs/heads/main
+#
+# so the attesting job lives here, not in a reusable workflow, which would
+# sign as itself instead.
+#
+# Each variant is one file, variants/<package>-<tag>.env. The variants job
+# reads them all, and the build and publish matrices and stall.yml's slots
+# come from what it lists, so a new file is a new variant everywhere and
+# nothing else names it.
+name: build
+
+on:
+  pull_request:
+  # A merge publishes what it built when either architecture's version
+  # manifest moved from the published one, as the publish job decides.
+  push:
+    branches: [main]
+  schedule:
+    # The daily rebuild, from scratch, of every variant. It publishes main
+    # only when the version manifest of either architecture moved from the
+    # published one, whether main is still the published commit or has
+    # moved past it, as after a merge whose own publish failed.
+    # 18:34 UTC, after Renovate (18:04) and before stall.yml's check
+    # (19:52), and clear of every other repository's crons.
+    - cron: '34 18 * * *'
+  # The button: run from main, it publishes now, even when nothing moved.
+  workflow_dispatch:
+
+permissions: {}
+
+# The mise every jdx/mise-action step below installs, which would otherwise
+# be the newest release at least a day old when the step runs. Renovate
+# moves it.
+env:
+  # renovate: datasource=github-releases depName=jdx/mise
+  MISE_VERSION: 2026.11.14
+
+# GitHub keeps one pending run per group, and a newer one replaces it. The
+# event in the group stops a push run replacing a pending daily or button
+# run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# bash's pipefail, and its -e, in every run step
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    name: lint
+    uses: divbast/ci/.github/workflows/lint.yml@884b8941ce8b243b9d90d10780f9a395ef681139 # v5.4.0
+    permissions:
+      contents: read
+
+  # Every variants/*.env, each refused if it breaks a rule, as the build
+  # would refuse it: the names, for the build matrix, and each name with
+  # its package and tag, for the publish matrix.
+  variants:
+    name: variants
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      variants: ${{ steps.matrix.outputs.variants }}
+      publish: ${{ steps.matrix.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: core:go
+      - name: List the variants
+        id: matrix
+        run: go run ./cmd/native-tools-buildargs -matrix >> "${GITHUB_OUTPUT}"
+
+  build:
+    name: build (${{ matrix.variant }}, ${{ matrix.arch }})
+    needs: [variants]
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(needs.variants.outputs.variants) }}
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+
+      # divbast/ci at the commit the workflows pin, and its tools in .ci/bin
+      - run: just setup
+      - run: just ci-tools
+
+      # Every stage builds on a Docker Hardened Image, and dhi.io answers
+      # nothing without a login. A fork's pull request has no secret, and
+      # fails here. DHI_TOKEN is a repository secret, as divbast/infra
+      # writes it for every repository that builds on DHI, not an
+      # environment's: this job, which can only read, pulls images with it
+      # and nothing else.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: dhi.io
+          username: ${{ vars.DHI_USERNAME }}
+          password: ${{ secrets.DHI_TOKEN }} # zizmor: ignore[secrets-outside-env] a repository secret by design, as the comment above says
+      # Each image the Containerfile builds from, pinned by digest and
+      # signed by its publisher, before anything is built from it.
+      # divbast-verify-images keeps its own empty DOCKER_CONFIG, so it takes
+      # the DHI credentials from its environment, not the login above.
+      - name: Verify the images the Containerfile builds from
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DHI_USERNAME: ${{ vars.DHI_USERNAME }}
+          DHI_TOKEN: ${{ secrets.DHI_TOKEN }} # zizmor: ignore[secrets-outside-env] a repository secret by design, as the login's comment says
+        run: .ci/bin/divbast-verify-images -containerfile Containerfile
+
+      # The default docker driver cannot export an OCI archive with its
+      # provenance. The BuildKit daemon that builds the carrier is pinned
+      # by digest, where the action would take buildx-stable-1 as it
+      # stands that day; Renovate moves it.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      - name: Pin the build clock to the commit
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> "${GITHUB_ENV}"
+      # Only for a pull request, whose build never publishes.
+      - name: Cache the build layers
+        if: github.event_name == 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/.buildx-cache
+          key: buildx-${{ matrix.variant }}-${{ matrix.arch }}-${{ hashFiles('Containerfile') }}-${{ github.run_id }}
+          restore-keys: |
+            buildx-${{ matrix.variant }}-${{ matrix.arch }}-${{ hashFiles('Containerfile') }}-
+            buildx-${{ matrix.variant }}-${{ matrix.arch }}-
+
+      # The same target and build arguments as `just build-variant`, from
+      # the same command
+      - name: Build the carrier
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          # Refuses a variants/<variant>.env that breaks a rule or sets one
+          # of the Containerfile's pins, and each substitution fails the
+          # step when it does.
+          target=$(go run ./cmd/native-tools-buildargs -target "${VARIANT}")
+          out=$(go run ./cmd/native-tools-buildargs "${VARIANT}")
+          # The recipe the records stage writes down: the sha256 of what
+          # this variant's build reads, so that an edit to it, and only
+          # to it, moves the carrier's manifest.
+          recipe=$(go run ./cmd/native-tools-manifest -recipe "${VARIANT}")
+          mkdir -p /tmp/carrier
+          args=(
+            --target "${target}"
+            --build-arg "RECIPE_SHA256=${recipe}"
+            --attest 'type=provenance,mode=max'
+            --output 'type=oci,dest=/tmp/carrier/carrier.tar,rewrite-timestamp=true'
+            -f Containerfile
+          )
+          while IFS= read -r arg; do
+            args+=(--build-arg "${arg}")
+          done <<<"${out}"
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ]; then
+            args+=(
+              --cache-from 'type=local,src=/tmp/.buildx-cache'
+              --cache-to 'type=local,dest=/tmp/.buildx-cache,mode=max,reset=true'
+            )
+          else
+            # Every run that can publish builds from scratch, so what it
+            # publishes never rests on a layer an earlier run built.
+            args+=(--no-cache)
+          fi
+          docker buildx build "${args[@]}" .
+
+      # Every blob in the archive, the provenance included, which records
+      # each build argument: a token passed as one shows here.
+      - name: Check the carrier for the token
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: .ci/bin/divbast-token-leak /tmp/carrier/carrier.tar
+
+      # Refuses a file that carries a file capability, which no app could
+      # exec under --cap-drop ALL, a binary needs.txt does not list or one
+      # built for another architecture, and records of another variant or
+      # architecture, or that this commit cannot read. The publish job of a
+      # merge or the daily run compares the same manifest with the
+      # published one's.
+      - name: Read the carrier's manifest
+        env:
+          VARIANT: ${{ matrix.variant }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          go run ./cmd/native-tools-manifest -oci /tmp/carrier/carrier.tar \
+            -arch "${ARCH}" -variant "${VARIANT}" >/tmp/carrier/manifest.json
+          cat /tmp/carrier/manifest.json
+
+      - name: Keep the carrier for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: carrier-${{ matrix.variant }}-${{ matrix.arch }}
+          path: /tmp/carrier/
+          retention-days: 1
+          if-no-files-found: error
+
+  # The one check main's ruleset requires, so the job list can change without
+  # touching the ruleset. GitHub counts a skipped required check as passing,
+  # so this runs always and treats a skipped or cancelled job as a failure.
+  required:
+    name: required
+    needs: [lint, variants, build]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in ${RESULTS}; do
+            if [ "${result}" != success ]; then
+              echo "a required job ended ${result}" >&2
+              exit 1
+            fi
+          done
+
+  # One per variant. Both architectures this run built publish together, or
+  # neither does: the index is made from the two images this job pushed,
+  # by digest, so it never mixes runs. Each variant's job waits for lint,
+  # the variants and the build matrix but runs even when a leg failed, so
+  # one variant's broken build holds back only its own publish: that
+  # variant's job fails fetching the carrier its leg never uploaded, before
+  # it pushes anything, while the others publish. The run still ends red,
+  # through required.
+  # cmd/native-tools-manifest/workflow_test.go holds the condition below.
+  publish:
+    name: publish (${{ matrix.variant }})
+    needs: [lint, variants, build]
+    # From main only: a merge, the daily rebuild and the button.
+    if: ${{ !cancelled() && needs.lint.result == 'success' && needs.variants.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    strategy:
+      # One variant's failure must not cancel another's publish halfway.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.variants.outputs.publish) }}
+    # Each run reads the published tag and then replaces it. One at a time
+    # per tag, or each could decide against an image the other is
+    # replacing. Queued, so a second waiting never cancels the first.
+    concurrency:
+      group: publish-${{ matrix.variant }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push the images and the attestation below
+      id-token: write # Sigstore signs against the runner's OIDC identity
+      attestations: write # actions/attest writes the provenance
+    env:
+      IMAGE: ghcr.io/divbast/${{ matrix.package }}
+      PACKAGE: ${{ matrix.package }}
+      TAG: ${{ matrix.tag }}
+      VARIANT: ${{ matrix.variant }}
+      # Every recipe runs through `mise exec`, which would otherwise first
+      # install each tool in mise.toml that mise-action below leaves out.
+      MISE_AUTO_INSTALL: "false"
+    steps:
+      # Full history, so the decision below can tell a newer commit from an
+      # older one
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Of mise.toml's tools this job runs only just and Go, which builds
+      # ci's tools and runs native-tools-manifest; git, gh, skopeo, jq,
+      # sha256sum and docker come with the runner. No linter belongs beside
+      # these write scopes, so neither does `just setup`.
+      # cmd/native-tools-manifest/workflow_test.go holds the job to this.
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: core:go aqua:casey/just
+          # The steps' own shells get none of mise.toml's [env], PATH or
+          # shims, so a BASH_ENV or a PATH written there reaches none of
+          # them. go and just run through `mise exec --`, which gives that
+          # one command the toolchain and the [env]: the bash that just
+          # starts reads a BASH_ENV set there. The default of each input is
+          # true.
+          env: "false"
+          export_path: "false"
+          add_shims_to_path: "false"
+      # divbast/ci at the commit the workflows pin, and its tools in .ci/bin
+      - run: mise exec -- just ci-checkout
+      - run: mise exec -- just ci-tools
+      # For `imagetools create`, which needs no daemon, though the action
+      # starts one all the same: the same pinned BuildKit as the build's.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      # Both, or the job fails here, before anything is pushed: a leg
+      # uploads its carrier as its last step, so a failed leg uploads none.
+      - name: Fetch the amd64 carrier
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: carrier-${{ matrix.variant }}-amd64
+          path: /tmp/carriers/amd64
+      - name: Fetch the arm64 carrier
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: carrier-${{ matrix.variant }}-arm64
+          path: /tmp/carriers/arm64
+
+      # Publish, skip or fail. A merge and the daily run publish only when
+      # either architecture's manifest moved from the published one, so a
+      # merge that leaves the carrier as it was moves no tag and asks no app
+      # for a digest bump; with nothing published, they publish. The button
+      # always publishes, and compares nothing. A merge's run compares only
+      # once main has moved past the published commit: on that commit, a
+      # content change publishes whatever the event, so a merge's run racing
+      # the daily run, or a re-run with its old carriers, never publishes
+      # its own build over what the daily run had just published. Published
+      # records this commit cannot read, as a schema bump leaves, count as a
+      # change. Nothing moves the tag back to an older commit either. It
+      # reads only :<tag>, never the staging tag below, so an index staged
+      # but never promoted does not count as published.
+      # cmd/native-tools-manifest/workflow_test.go holds the condition below.
+      # GH_TOKEN tells a private package from an absent one.
+      - name: Decide whether to publish
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # actions/checkout points origin/main at the commit this run built,
+          # not at main's tip, so a newer published commit would read as one
+          # that is not on main. The repository is public; no credentials.
+          git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
+          if ! published=$(.ci/bin/divbast-published-revision "${IMAGE}:${TAG}"); then
+            echo "::error::Cannot read what ${IMAGE}:${TAG} was built from. If the package is private, as its first push can leave it, the owner makes it public in its settings (https://github.com/orgs/divbast/packages/container/${PACKAGE}/settings); nothing in this workflow can."
+            exit 1
+          fi
+          args=(-event "${EVENT}" -built "${GITHUB_SHA}" -published "${published}")
+          # A merge's run on the published commit compares nothing, and
+          # skips: see above.
+          if [[ -n "${published}" && ( "${EVENT}" == schedule || ( "${EVENT}" == push && "${published}" != "${GITHUB_SHA}" ) ) ]]; then
+            # Every architecture, as an anonymous client pulls them
+            skopeo copy --all --quiet --src-no-creds "docker://${IMAGE}:${TAG}" oci-archive:/tmp/published.tar
+            change=$(mise exec -- go run ./cmd/native-tools-manifest -changes -variant "${VARIANT}" -published /tmp/published.tar \
+              amd64=/tmp/carriers/amd64/carrier.tar arm64=/tmp/carriers/arm64/carrier.tar)
+            args+=(-content-change "${change}" -content-gated)
+          fi
+          .ci/bin/divbast-publish-decision "${args[@]}"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.decide.outputs.publish == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ github.token }}
+
+      # From here to the move, a failure leaves the variant's tag :<tag>
+      # where it was, so apps never see a digest with no attestation, and the
+      # move runs only once every step before it passed. A re-run of this
+      # job decides against that tag and publishes again, while the build
+      # legs' carriers last; after that the button does at once, and the
+      # next daily or push run does if its content moved from the published
+      # one. The last step says so on a failure.
+      # cmd/native-tools-manifest/workflow_test.go holds the order.
+
+      # Each to its own tag, which only feeds the index below
+      - name: Push both architectures
+        if: steps.decide.outputs.publish == 'true'
+        run: |
+          for arch in amd64 arm64; do
+            skopeo copy --all --quiet \
+              --digestfile "/tmp/digest-${arch}" \
+              --dest-authfile "${HOME}/.docker/config.json" \
+              "oci-archive:/tmp/carriers/${arch}/carrier.tar" \
+              "docker://${IMAGE}:${TAG}-${arch}"
+          done
+
+      # The index, tagged only :<tag>-staging, which no app reads. The
+      # description is what GHCR shows on the package page; the version is
+      # the package's own component's, from its SBOM. created is now, as
+      # this run stages it: the commit's time would date a daily republish
+      # of an unchanged commit by that commit.
+      - name: Stage the index
+        if: steps.decide.outputs.publish == 'true'
+        id: stage
+        run: |
+          version=$(jq -er --arg package "${PACKAGE}" '.components[$package].version' /tmp/carriers/amd64/manifest.json)
+          created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          docker buildx imagetools create \
+            --metadata-file /tmp/index.json \
+            --annotation "index:org.opencontainers.image.version=${version}" \
+            --annotation "index:org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --annotation "index:org.opencontainers.image.created=${created}" \
+            --annotation "index:org.opencontainers.image.description=${PACKAGE} for divbast's images, as the ${TAG} variant, and the records of how it was built" \
+            -t "${IMAGE}:${TAG}-staging" \
+            "${IMAGE}@$(cat /tmp/digest-amd64)" \
+            "${IMAGE}@$(cat /tmp/digest-arm64)"
+          digest=$(jq -er '."containerimage.descriptor".digest' /tmp/index.json)
+          echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+
+      # Says the index came out of this workflow on main, signed against the
+      # runner's OIDC identity: what apps verify before they build.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.decide.outputs.publish == 'true'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.stage.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      # What every app's CI runs before it builds on this digest, here
+      # before any app can see it. The index's bytes come by digest, as an
+      # anonymous client gets them, and must hash back to it; gh then
+      # verifies that file, and never reads a registry login. The
+      # attestation was written seconds ago, so gh gets three tries, ten
+      # seconds apart. A failed fetch names its own remedy, the package's
+      # settings, and sets lasting, so the last step does not point at a
+      # re-run in its place. publish_test.go runs this script.
+      - name: Verify the attestation as apps do
+        if: steps.decide.outputs.publish == 'true'
+        id: verify
+        env:
+          DIGEST: ${{ steps.stage.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! skopeo inspect --raw --no-creds "docker://${IMAGE}@${DIGEST}" >"${RUNNER_TEMP}/staged-index.json"; then
+            echo "lasting=true" >> "${GITHUB_OUTPUT}"
+            echo "::error::${IMAGE}@${DIGEST} is not anonymously pullable, so the variant's tag ${IMAGE}:${TAG} didn't move. If the package is private, as its first push can leave it, the owner makes it public in its settings (https://github.com/orgs/divbast/packages/container/${PACKAGE}/settings); nothing in this workflow can."
+            exit 1
+          fi
+          fetched=$(sha256sum "${RUNNER_TEMP}/staged-index.json")
+          if [ "sha256:${fetched%% *}" != "${DIGEST}" ]; then
+            echo "::error::${IMAGE}@${DIGEST} came back as bytes that hash to sha256:${fetched%% *}."
+            exit 1
+          fi
+          empty=$(mktemp -d)
+          for try in 1 2 3; do
+            if DOCKER_CONFIG="${empty}" gh attestation verify "${RUNNER_TEMP}/staged-index.json" \
+              --repo divbast/native-tools \
+              --signer-workflow divbast/native-tools/.github/workflows/build.yml@refs/heads/main \
+              --source-ref refs/heads/main; then
+              exit 0
+            fi
+            if [ "${try}" -lt 3 ]; then
+              sleep 10
+            fi
+          done
+          echo "::error::gh did not verify the attestation of ${IMAGE}@${DIGEST} in three tries, ten seconds apart."
+          exit 1
+
+      # buildx shows the index the move would push, then a newline. Only
+      # the attested bytes may go under :<tag>, so anything else stops the
+      # move before it runs, rather than the anonymous check finding it
+      # after the tag has moved. publish_test.go runs this script.
+      - name: Check the move keeps the attested digest
+        if: steps.decide.outputs.publish == 'true'
+        id: keep
+        env:
+          DIGEST: ${{ steps.stage.outputs.digest }}
+        run: |
+          docker buildx imagetools create --dry-run -t "${IMAGE}:${TAG}" "${IMAGE}@${DIGEST}" >"${RUNNER_TEMP}/promote-index.json"
+          # The index without buildx's newline, the same on GNU and BSD tools
+          would=$(printf '%s' "$(<"${RUNNER_TEMP}/promote-index.json")" | sha256sum)
+          if [ "sha256:${would%% *}" != "${DIGEST}" ]; then
+            echo "lasting=true" >> "${GITHUB_OUTPUT}"
+            echo "::error::Moving ${IMAGE}:${TAG} would push an index that hashes to sha256:${would%% *}, not the attested ${DIGEST}, so the variant's tag didn't move. buildx no longer copies a single index unchanged; a re-run would meet the same."
+            exit 1
+          fi
+
+      # One source and no annotations, so buildx pushes the staged index's
+      # own bytes under :<tag>, and the digest stays the one just verified.
+      - name: Move the tag to the verified index
+        if: steps.decide.outputs.publish == 'true'
+        id: promote
+        env:
+          DIGEST: ${{ steps.stage.outputs.digest }}
+        run: docker buildx imagetools create -t "${IMAGE}:${TAG}" "${IMAGE}@${DIGEST}"
+
+      # What apps pull, as they pull it. A private package, or a tag that is
+      # not the index just verified, fails the run here rather than in every
+      # app's next build.
+      - name: Check the tag is the pushed index to an anonymous client
+        if: steps.decide.outputs.publish == 'true'
+        env:
+          DIGEST: ${{ steps.stage.outputs.digest }}
+        run: |
+          if ! pulled=$(skopeo inspect --raw --no-creds "docker://${IMAGE}:${TAG}" | sha256sum) ||
+            [ "sha256:${pulled%% *}" != "${DIGEST}" ]; then
+            echo "::error::${IMAGE}:${TAG} is not anonymously pullable as ${DIGEST}. If the package is private, as its first push can leave it, the owner makes it public in its settings (https://github.com/orgs/divbast/packages/container/${PACKAGE}/settings); nothing in this workflow can."
+            exit 1
+          fi
+          echo "${IMAGE}:${TAG} is ${DIGEST} to an anonymous client"
+
+      # A step before the move failed, so the move never ran. The
+      # carriers a re-run needs last as long as the build legs' upload
+      # keeps them, a day.
+      - name: Say what the failure left
+        if: failure() && steps.decide.outputs.publish == 'true' && steps.promote.outcome == 'skipped'
+        env:
+          LASTING: ${{ steps.verify.outputs.lasting }}${{ steps.keep.outputs.lasting }}
+        run: |
+          note="The variant's tag ${IMAGE}:${TAG} didn't move: it still names the index it named before this run."
+          if [ -z "${LASTING}" ]; then
+            note+=" Re-running the failed job publishes within a day of the build, while its carriers are kept; after that, a manual run of build publishes at once, and the next daily or push run does if its content moved."
+          fi
+          echo "::error::${note}"

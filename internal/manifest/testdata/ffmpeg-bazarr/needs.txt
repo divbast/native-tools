@@ -1,0 +1,2 @@
+/bin/ffmpeg libssl.so.3 libcrypto.so.3 libm.so.6 libc.so.6
+/bin/ffprobe libssl.so.3 libcrypto.so.3 libm.so.6 libc.so.6

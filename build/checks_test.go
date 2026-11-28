@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+// Package build tests the scripts the Containerfile runs inside its build
+// stages, check-elf.sh and records.sh. Each runs against fixtures, check-elf
+// against a stub readelf answering with what GNU readelf printed for real
+// binaries, and every way each script can fail is seen failing.
+package build
+
+import (
+	"errors"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// result is how a script ended.
+type result struct {
+	code           int
+	stdout, stderr string
+}
+
+// errorLines returns the ERROR lines a script printed.
+func (r result) errorLines() []string {
+	var lines []string
+	for line := range strings.Lines(r.stderr) {
+		if strings.HasPrefix(line, "ERROR: ") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	return lines
+}
+
+// run runs ./<script>.sh with args and env, beside a PATH that finds the
+// stubs in testdata/stubs before the host's own tools, and nothing else of
+// the host's environment.
+func run(t *testing.T, script string, args []string, env map[string]string) result {
+	t.Helper()
+	bin := t.TempDir()
+	stub, err := filepath.Abs(filepath.Join("testdata", "stubs", "readelf.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linkErr := os.Symlink(stub, filepath.Join(bin, "readelf")); linkErr != nil {
+		t.Fatal(linkErr)
+	}
+	answers, err := filepath.Abs(filepath.Join("testdata", "readelf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "./"+script+".sh", args...) //nolint:gosec // G204: the script is one of this package's own
+	cmd.Env = []string{
+		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"STUB_READELF=" + answers,
+	}
+	for name, value := range env {
+		cmd.Env = append(cmd.Env, name+"="+value)
+	}
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+			t.Fatalf("%s.sh: %v", script, err)
+		}
+	}
+	return result{code: cmd.ProcessState.ExitCode(), stdout: stdout.String(), stderr: stderr.String()}
+}
+
+// write writes data to the file at path, making its directory.
+func write(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil { //nolint:gosec // G703: a path under the test's own temporary directory
+		t.Fatal(err)
+	}
+}
+
+// runtimes lays out runtime trees as the check-elf stage copies them in,
+// one per name, each shipping the libraries listed for it under
+// usr/lib/<triplet>, or at the path given when a library names one, and
+// returns their root.
+func runtimes(t *testing.T, trees map[string][]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, libs := range trees {
+		if len(libs) == 0 {
+			if err := os.MkdirAll(filepath.Join(root, name, "usr", "lib"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dir := filepath.Join(root, name, "usr", "lib", "aarch64-linux-gnu")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		for _, lib := range libs {
+			if strings.Contains(lib, "/") {
+				write(t, filepath.Join(root, name, lib), "")
+				continue
+			}
+			write(t, filepath.Join(dir, lib), "")
+		}
+	}
+	return root
+}
+
+// binary writes a stand-in binary for the stub readelf: a file naming the
+// testdata/readelf case it answers as.
+func binary(t *testing.T, as string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "out", "bin", "ffmpeg")
+	write(t, path, as)
+	return path
+}
+
+// Every runtime the Containerfile checks against ships these, as the
+// Debian 13 runtimes do.
+var glibc = []string{"libc.so.6", "libm.so.6"}
+
+func TestCheckELF(t *testing.T) {
+	t.Parallel()
+	every := map[string][]string{"python3.13": glibc, "python3.15": glibc, "aspnetcore": glibc}
+
+	tests := []struct {
+		name string
+		// as is the testdata/readelf case the binary answers as.
+		as string
+		// args replace the binary and /bin/ffmpeg, when set.
+		args  []string
+		trees map[string][]string
+		// noTrees points RUNTIMES at a directory that holds no tree.
+		noTrees bool
+		// edit rewrites the binary's -d answer, old to new, once.
+		edit [2]string
+		// want holds one string per ERROR line the script must print. Empty
+		// means it passes.
+		want []string
+	}{
+		{name: "hardened", as: "hardened", trees: every},
+		{name: "not-pie", as: "nopie", trees: every, want: []string{"not position-independent"}},
+		{name: "lazy", as: "lazy", trees: every, want: []string{"BIND_NOW"}},
+		{name: "no-relro", as: "norelro", trees: every, want: []string{"RELRO"}},
+		{
+			name: "needs-what-one-runtime-lacks", as: "hardened",
+			trees: map[string][]string{"python3.13": glibc, "python3.15": glibc, "aspnetcore": {"libc.so.6"}},
+			want:  []string{"libm.so.6, which the aspnetcore runtime does not ship"},
+		},
+		{
+			name: "needs-what-no-runtime-ships", as: "hardened", trees: every,
+			edit: [2]string{"Shared library: [libm.so.6]", "Shared library: [libavcodec.so.62]"},
+			want: []string{
+				"libavcodec.so.62, which the aspnetcore runtime does not ship",
+				"libavcodec.so.62, which the python3.13 runtime does not ship",
+				"libavcodec.so.62, which the python3.15 runtime does not ship",
+			},
+		},
+		{name: "no-runtime", as: "hardened", noTrees: true, want: []string{"python3.13, python3.15 and aspnetcore"}},
+		// The three consumers' trees exactly: one left out would go
+		// unchecked, and one more is a tree no consumer runs on.
+		{
+			name: "a-runtime-missing", as: "hardened", trees: map[string][]string{"python3.13": glibc, "python3.15": glibc},
+			want: []string{"python3.13, python3.15 and aspnetcore"},
+		},
+		{
+			name: "a-runtime-more", as: "hardened", trees: map[string][]string{"python3.13": glibc, "python3.15": glibc, "aspnetcore": glibc, "python3.12": glibc},
+			want: []string{"python3.13, python3.15 and aspnetcore"},
+		},
+		// A library counts only in usr/lib or usr/lib/<triplet>, where the
+		// loader looks, and only by its exact name.
+		{
+			name: "a-library-in-usr-lib", as: "hardened",
+			trees: map[string][]string{"python3.13": {"usr/lib/libc.so.6", "usr/lib/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc},
+		},
+		{
+			name: "a-library-deeper-down", as: "hardened",
+			trees: map[string][]string{"python3.13": {"libc.so.6", "usr/lib/python3.13/lib-dynload/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc},
+			want:  []string{"libm.so.6, which the python3.13 runtime does not ship"},
+		},
+		{
+			name: "a-library-named-as-a-pattern", as: "hardened", trees: every,
+			edit: [2]string{"Shared library: [libm.so.6]", "Shared library: [lib?.so.6]"},
+			want: []string{
+				"lib?.so.6, which the aspnetcore runtime does not ship",
+				"lib?.so.6, which the python3.13 runtime does not ship",
+				"lib?.so.6, which the python3.15 runtime does not ship",
+			},
+		},
+		{name: "relative-carrier-path", as: "hardened", trees: every, args: []string{"", "bin/ffmpeg"}, want: []string{"bin/ffmpeg"}},
+		{name: "carrier-path-in-records", as: "hardened", trees: every, args: []string{"", "/records/ffmpeg"}, want: []string{"/records/ffmpeg"}},
+		{name: "no-binary", as: "hardened", trees: every, args: []string{"/nonexistent/ffmpeg", "/bin/ffmpeg"}, want: []string{"/nonexistent/ffmpeg"}},
+		{name: "one-argument", as: "hardened", trees: every, args: []string{""}, want: []string{"usage"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			as := tt.as
+			if tt.edit[0] != "" {
+				answers := t.TempDir()
+				for _, f := range []string{"h", "d", "lW"} {
+					data, err := os.ReadFile(filepath.Join("testdata", "readelf", tt.as, f+".txt")) //nolint:gosec // G304: the test's own testdata
+					if err != nil {
+						t.Fatal(err)
+					}
+					text := string(data)
+					if f == "d" {
+						if strings.Count(text, tt.edit[0]) != 1 {
+							t.Fatalf("%s/d.txt holds %q other than once", tt.as, tt.edit[0])
+						}
+						text = strings.Replace(text, tt.edit[0], tt.edit[1], 1)
+					}
+					write(t, filepath.Join(answers, "edited", f+".txt"), text)
+				}
+				as = filepath.Join(answers, "edited")
+			}
+			bin := binary(t, as)
+			args := []string{bin, "/bin/ffmpeg"}
+			if tt.args != nil {
+				args = slices.Clone(tt.args)
+				if args[0] == "" {
+					args[0] = bin
+				}
+			}
+			root := runtimes(t, tt.trees)
+			if tt.noTrees {
+				root = t.TempDir()
+			}
+			r := run(t, "check-elf", args, map[string]string{"RUNTIMES": root})
+
+			if len(tt.want) == 0 {
+				if r.code != 0 {
+					t.Fatalf("check-elf exited %d:\n%s", r.code, r.stderr)
+				}
+				if want := "/bin/ffmpeg libm.so.6 libc.so.6\n"; r.stdout != want {
+					t.Errorf("stdout = %q, want %q, the line needs.txt takes", r.stdout, want)
+				}
+				return
+			}
+			if r.code == 0 {
+				t.Fatalf("check-elf passed, want it to fail with %q", tt.want)
+			}
+			if r.stdout != "" {
+				t.Errorf("stdout = %q, want nothing, so that no failed binary reaches needs.txt", r.stdout)
+			}
+			got := r.errorLines()
+			if len(got) != len(tt.want) {
+				t.Fatalf("ERROR lines = %q, want %d, one per %q", got, len(tt.want), tt.want)
+			}
+			slices.Sort(got)
+			for i, want := range tt.want {
+				if !strings.Contains(got[i], want) {
+					t.Errorf("ERROR line %q, want it to hold %q", got[i], want)
+				}
+			}
+		})
+	}
+}
+
+// The build's inputs to records.sh, as the records stage declares them.
+var recordsEnv = map[string]string{
+	"PACKAGE":         "ffmpeg",
+	"TAG":             "bazarr",
+	"TARGETARCH":      "arm64",
+	"TOOLCHAIN_IMAGE": "dhi.io/python:3.13.18-debian13-dev@sha256:b0ca86f74c08861459092190d71bac669e7f7147c19939719c13f4d245b2f0ed",
+	"RECIPE_SHA256":   "5f0c3e9d7a1b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f1a3b5c7d9e1f2a4b6c8d",
+}
+
+// wantBuildInfo is what records.sh writes for recordsEnv, which the
+// manifest package's testdata holds too.
+const wantBuildInfo = "package=ffmpeg\n" +
+	"tag=bazarr\n" +
+	"arch=arm64\n" +
+	"toolchain=dhi.io/python:3.13.18-debian13-dev@sha256:b0ca86f74c08861459092190d71bac669e7f7147c19939719c13f4d245b2f0ed\n" +
+	"recipe=5f0c3e9d7a1b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f1a3b5c7d9e1f2a4b6c8d\n"
+
+func TestRecords(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		set   map[string]string
+		unset []string
+		// files are what the tool's stage left under RECORDS, beside
+		// needs.txt and sbom.cdx.json; a nil value removes one.
+		files map[string]*string
+		want  []string
+	}{
+		{name: "ok"},
+		{name: "no-package", unset: []string{"PACKAGE"}, want: []string{"PACKAGE"}},
+		{name: "package-garbled", set: map[string]string{"PACKAGE": "ff-mpeg"}, want: []string{"PACKAGE"}},
+		{name: "tag-garbled", set: map[string]string{"TAG": "Bazarr"}, want: []string{"TAG"}},
+		{name: "no-arch", unset: []string{"TARGETARCH"}, want: []string{"TARGETARCH"}},
+		{name: "another-arch", set: map[string]string{"TARGETARCH": "riscv64"}, want: []string{"TARGETARCH"}},
+		{name: "toolchain-undigested", set: map[string]string{"TOOLCHAIN_IMAGE": "dhi.io/python:3.13.18-debian13-dev"}, want: []string{"TOOLCHAIN_IMAGE"}},
+		{name: "recipe-with-file-name", set: map[string]string{"RECIPE_SHA256": recordsEnv["RECIPE_SHA256"] + "  -"}, want: []string{"RECIPE_SHA256"}},
+		{name: "no-needs", files: map[string]*string{"needs.txt": nil}, want: []string{"needs.txt"}},
+		{name: "empty-needs", files: map[string]*string{"needs.txt": new("")}, want: []string{"needs.txt"}},
+		{name: "no-sbom", files: map[string]*string{"sbom.cdx.json": nil}, want: []string{"sbom.cdx.json"}},
+		{name: "written-before", files: map[string]*string{"build-info.txt": new("package=x\n")}, want: []string{"build-info.txt"}},
+		{
+			name: "every-fault", unset: []string{"PACKAGE", "RECIPE_SHA256"}, files: map[string]*string{"sbom.cdx.json": nil},
+			want: []string{"PACKAGE", "RECIPE_SHA256", "sbom.cdx.json"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			records := filepath.Join(t.TempDir(), "records")
+			files := map[string]*string{
+				"needs.txt":     new("/bin/ffmpeg libm.so.6 libc.so.6\n"),
+				"sbom.cdx.json": new(`{"bomFormat": "CycloneDX"}` + "\n"),
+			}
+			maps.Copy(files, tt.files)
+			for name, body := range files {
+				if body != nil {
+					write(t, filepath.Join(records, name), *body)
+				}
+			}
+			env := map[string]string{"RECORDS": records}
+			maps.Copy(env, recordsEnv)
+			maps.Copy(env, tt.set)
+			for _, k := range tt.unset {
+				delete(env, k)
+			}
+			r := run(t, "records", nil, env)
+
+			got, _ := os.ReadFile(filepath.Join(records, "build-info.txt")) //nolint:gosec // G304: the test's own temporary directory
+			if len(tt.want) == 0 {
+				if r.code != 0 {
+					t.Fatalf("records.sh exited %d:\n%s", r.code, r.stderr)
+				}
+				if string(got) != wantBuildInfo {
+					t.Errorf("build-info.txt = %q, want %q", got, wantBuildInfo)
+				}
+				return
+			}
+			if r.code == 0 {
+				t.Fatalf("records.sh passed, want it to fail naming %q", tt.want)
+			}
+			lines := r.errorLines()
+			if len(lines) != len(tt.want) {
+				t.Fatalf("ERROR lines = %q, want one per %q", lines, tt.want)
+			}
+			for i, want := range tt.want {
+				if !strings.Contains(lines[i], want) {
+					t.Errorf("ERROR line %q, want it to hold %q", lines[i], want)
+				}
+			}
+			if before := files["build-info.txt"]; before == nil && got != nil {
+				t.Errorf("records.sh failed and still wrote build-info.txt: %q", got)
+			} else if before != nil && string(got) != *before {
+				t.Errorf("records.sh rewrote the build-info.txt it found: %q", got)
+			}
+		})
+	}
+}
+
+// TestManifestTestdataIsWhatRecordsWrites holds the manifest package's
+// build-info.txt fixture to what records.sh writes, so the two formats
+// cannot part.
+func TestManifestTestdataIsWhatRecordsWrites(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("..", "internal", "manifest", "testdata", "ffmpeg-bazarr", "build-info.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != wantBuildInfo {
+		t.Errorf("the manifest's testdata build-info.txt is %q, not what records.sh writes, %q", data, wantBuildInfo)
+	}
+	needs, err := os.ReadFile(filepath.Join("..", "internal", "manifest", "testdata", "ffmpeg-bazarr", "needs.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// check-elf's line: the carrier path, then each library, one space apart
+	line := regexp.MustCompile(`^/[^ ]+( [^ ]+)*$`)
+	for l := range strings.Lines(string(needs)) {
+		if !line.MatchString(strings.TrimSuffix(l, "\n")) {
+			t.Errorf("the manifest's testdata needs.txt holds %q, not a line check-elf prints", l)
+		}
+	}
+}

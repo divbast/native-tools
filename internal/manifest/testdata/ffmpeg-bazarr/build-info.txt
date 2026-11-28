@@ -1,0 +1,5 @@
+package=ffmpeg
+tag=bazarr
+arch=arm64
+toolchain=dhi.io/python:3.13.18-debian13-dev@sha256:b0ca86f74c08861459092190d71bac669e7f7147c19939719c13f4d245b2f0ed
+recipe=5f0c3e9d7a1b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f1a3b5c7d9e1f2a4b6c8d
