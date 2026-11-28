@@ -33,7 +33,9 @@
 //
 // What the recipe could not see is refused rather than passed over: a RUN
 // bind mount of the build context, which a COPY into a stage replaces; a
-// stage named by its index or through an ARG; a source with **, which Go's
+// stage named by its index or through an ARG; an ADD of a remote URL with
+// no --checksum=; a Containerfile.dockerignore, which BuildKit prefers to
+// the .dockerignore hashed here; a source with **, which Go's
 // Glob and BuildKit read differently; an ARG of more than one name; an
 // escape directive; and a heredoc never ended.
 package recipe
@@ -88,6 +90,10 @@ var (
 	directive = regexp.MustCompile(`^#\s*([A-Za-z][A-Za-z0-9_-]*)\s*=`)
 	// argRef is a reference to a build argument, $NAME or ${NAME…}.
 	argRef = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
+	// checksum is the value of an ADD --checksum= that BuildKit holds the
+	// file to: an algorithm written out, then a value. One that starts at
+	// an ARG could be empty at build time, and BuildKit then checks nothing.
+	checksum = regexp.MustCompile(`^(sha256|sha384|sha512):.+$`)
 	// digits is a stage named by its index.
 	digits = regexp.MustCompile(`^\d+$`)
 )
@@ -299,7 +305,16 @@ func reads(s stage, globals map[string]string) (stages, files []string, err erro
 				return nil, nil, fmt.Errorf("stage %s: %q names no source and destination", s.name, strings.Join(in.words, " "))
 			}
 			for _, src := range rest[:len(rest)-1] {
-				if !strings.HasPrefix(src, "<<") && !strings.Contains(src, "://") {
+				switch {
+				case strings.HasPrefix(src, "<<"):
+				case strings.Contains(src, "://"):
+					// A remote file is read from outside the repository, so only
+					// a checksum holds it to what the line, hashed as written,
+					// names.
+					if in.cmd != "ADD" || !slices.ContainsFunc(f["checksum"], checksum.MatchString) {
+						return nil, nil, fmt.Errorf("stage %s: %q fetches %s with no --checksum=sha256:<hex> (or sha384, sha512) written out, so the recipe could not tell a changed file from the same one; add the checksum", s.name, strings.Join(in.words, " "), src)
+					}
+				default:
 					files = append(files, src)
 				}
 			}
@@ -403,6 +418,14 @@ func Text(dir string, containerfile []byte, target string, env []byte) (string, 
 	// How the whole file is read, and what the build context leaves out
 	for _, d := range directives {
 		fmt.Fprintf(&b, "directive %s\n", d)
+	}
+	// BuildKit reads Containerfile.dockerignore in place of .dockerignore
+	// for a build of the Containerfile, and the recipe hashes the latter.
+	switch _, err := os.Stat(filepath.Join(dir, "Containerfile.dockerignore")); {
+	case err == nil:
+		return "", errors.New("the build context holds a Containerfile.dockerignore: BuildKit reads it in place of .dockerignore for a build of the Containerfile, and the recipe does not hash it; put its lines in .dockerignore and delete it")
+	case !errors.Is(err, fs.ErrNotExist):
+		return "", err
 	}
 	switch ignore, err := os.ReadFile(filepath.Join(dir, ".dockerignore")); { //nolint:gosec // G304: the build context's .dockerignore
 	case err == nil:

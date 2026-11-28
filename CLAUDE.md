@@ -107,7 +107,12 @@ this project's one record of LLM involvement.
   not see it refuses: a `RUN --mount` bind of the build context (COPY the
   file into a stage instead, which the recipe hashes), a stage named by its
   index or through an ARG, a `**` source, an `ARG` of more than one name,
-  `# escape=`, and a heredoc never ended. So an edit to
+  `# escape=`, a heredoc never ended, an `ADD` of a remote URL whose
+  `--checksum=` does not open with `sha256:`, `sha384:` or `sha512:` written
+  out (an ARG alone could be empty, and BuildKit then checks nothing; its line and the ARGs it names are hashed, so moving the
+  checksum or the version moves the recipe), and a
+  `Containerfile.dockerignore`, which BuildKit reads in place of the
+  `.dockerignore` hashed here. So an edit to
   unrar's stage republishes unrar's variants and no other, a comment
   republishes nothing, and the toolchain's digest is in every recipe. The
   runtime trees are in none: a `runtime-*` stage only feeds `check-elf`,

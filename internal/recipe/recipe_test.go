@@ -24,6 +24,7 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:aaaa
 ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:bbbb
 ARG RUNTIME_ASPNETCORE=dhi.io/aspnetcore:10.0.15-debian13@sha256:cccc
 ARG UNRAR_VERSION=7.3.2
+ARG UNRAR_SHA256=f61a
 ARG FFMPEG_COMMIT=0123456789abcdef0123456789abcdef01234567
 
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
@@ -41,8 +42,9 @@ COPY --chmod=0755 build/check-elf.sh /usr/local/bin/check-elf
 # unrar's stage.
 FROM toolchain AS unrar
 ARG UNRAR_VERSION
+ARG UNRAR_SHA256
 ARG UNRAR_FLAGS
-ADD --checksum=sha256:f61a https://www.rarlab.com/rar/unrarsrc-${UNRAR_VERSION}.tar.gz /tmp/unrar.tar.gz
+ADD --checksum=sha256:${UNRAR_SHA256} https://www.rarlab.com/rar/unrarsrc-${UNRAR_VERSION}.tar.gz /tmp/unrar.tar.gz
 RUN make -C /tmp/unrar \
     # a comment inside a continuation
     unrar ${UNRAR_FLAGS}
@@ -193,6 +195,8 @@ func TestOfMovesExactlyTheVariantsThatReadAnEdit(t *testing.T) {
 		{"where check-elf goes", in("/usr/local/bin/check-elf", "/usr/bin/check-elf"), every},
 		{"records.sh", file("build/records.sh", "#!/usr/bin/env bash\necho written\n"), every},
 		{"unrar's pin", in("UNRAR_VERSION=7.3.2", "UNRAR_VERSION=7.3.3"), unrars},
+		{"unrar's checksum", in("ARG UNRAR_SHA256=f61a", "ARG UNRAR_SHA256=f61b"), unrars},
+		{"the checksum of an ADD's tarball", in("--checksum=sha256:${UNRAR_SHA256}", "--checksum=sha512:${UNRAR_SHA256}"), unrars},
 		{"unrar's build", in("make -C /tmp/unrar", "make -j4 -C /tmp/unrar"), unrars},
 		{"a continued line of unrar's build", in("    unrar ${UNRAR_FLAGS}", "    unrar ${UNRAR_FLAGS} V=1"), unrars},
 		{"unrar's records stage", in("FROM unrar AS unrar-records\nARG PACKAGE", "FROM unrar AS unrar-records\nARG TAG\nARG PACKAGE"), unrars},
@@ -257,8 +261,18 @@ func TestOfRefuses(t *testing.T) {
 		{"a-heredoc-left-open", containerfile + "RUN cat <<EOF\nnever ended\n", "ffmpeg-carrier", "EOF"},
 		{"a-double-star", strings.Replace(containerfile, "COPY --chmod=0755 build/check-elf.sh", "COPY --chmod=0755 build/**/check-elf.sh", 1), "unrar-carrier", "reads ** "},
 		{"a-global-arg-of-two-names", strings.Replace(containerfile, "ARG UNRAR_VERSION=7.3.2\n", "ARG UNRAR_VERSION=7.3.2 UNRAR_MAJOR=7\n", 1), "unrar-carrier", "one name"},
-		{"a-stage-arg-of-two-names", strings.Replace(containerfile, "ARG UNRAR_VERSION\nARG UNRAR_FLAGS\n", "ARG UNRAR_VERSION UNRAR_FLAGS\n", 1), "unrar-carrier", "one name"},
+		{"a-stage-arg-of-two-names", strings.Replace(containerfile, "ARG UNRAR_SHA256\nARG UNRAR_FLAGS\n", "ARG UNRAR_SHA256 UNRAR_FLAGS\n", 1), "unrar-carrier", "one name"},
 		{"an-escape-directive", "# escape=`\n" + containerfile, "unrar-carrier", "escape"},
+		// A remote file is an input only a checksum holds still.
+		{"a-remote-add-without-a-checksum", strings.Replace(containerfile, "ADD --checksum=sha256:${UNRAR_SHA256} https", "ADD https", 1), "unrar-carrier", "--checksum"},
+		// BuildKit skips verification when the checksum comes out empty, so
+		// the value must open with its algorithm, written out.
+		{"a-remote-add-with-an-empty-checksum", strings.Replace(containerfile, "ADD --checksum=sha256:${UNRAR_SHA256} https", "ADD --checksum= https", 1), "unrar-carrier", "--checksum"},
+		{"a-remote-add-with-a-bare-arg-checksum", strings.Replace(containerfile, "ADD --checksum=sha256:${UNRAR_SHA256} https", "ADD --checksum=${UNRAR_SHA256} https", 1), "unrar-carrier", "--checksum"},
+		{"a-remote-add-with-an-algorithm-alone", strings.Replace(containerfile, "ADD --checksum=sha256:${UNRAR_SHA256} https", "ADD --checksum=sha256: https", 1), "unrar-carrier", "--checksum"},
+		{"a-remote-add-with-an-unknown-algorithm", strings.Replace(containerfile, "ADD --checksum=sha256:${UNRAR_SHA256} https", "ADD --checksum=md5:${UNRAR_SHA256} https", 1), "unrar-carrier", "--checksum"},
+		{"a-lower-case-remote-add-without-a-checksum", strings.Replace(containerfile, "ADD --checksum=sha256:${UNRAR_SHA256} https", "add https", 1), "unrar-carrier", "--checksum"},
+		{"a-remote-add-with-only-another-flag", strings.Replace(containerfile, "ADD --checksum=sha256:${UNRAR_SHA256} https", "ADD --chmod=0644 https", 1), "unrar-carrier", "--checksum"},
 		{"a-tool-on-a-runtime", strings.Replace(containerfile, "FROM toolchain AS unrar\n", "FROM runtime-python313 AS unrar\n", 1), "unrar-carrier", "runtime-python313"},
 	}
 	for _, tt := range tests {
@@ -274,5 +288,24 @@ func TestOfRefuses(t *testing.T) {
 				t.Errorf("Of() error = %v, want one naming %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// TestOfRefusesAContainerfileDockerignore: for -f Containerfile BuildKit
+// reads Containerfile.dockerignore in place of .dockerignore, and the
+// recipe hashes only the latter, so the former is refused.
+func TestOfRefusesAContainerfileDockerignore(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, body := range base().files {
+		write(t, filepath.Join(dir, name), body)
+	}
+	if _, err := recipe.Of(dir, []byte(containerfile), "unrar-carrier", []byte("PACKAGE=unrar\n")); err != nil {
+		t.Fatalf("Of() without one: %v", err)
+	}
+	write(t, filepath.Join(dir, "Containerfile.dockerignore"), "build/\n")
+	_, err := recipe.Of(dir, []byte(containerfile), "unrar-carrier", []byte("PACKAGE=unrar\n"))
+	if err == nil || !strings.Contains(err.Error(), "Containerfile.dockerignore") {
+		t.Errorf("Of() error = %v, want one naming Containerfile.dockerignore", err)
 	}
 }

@@ -1,7 +1,41 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>divbast/renovate-config"],
+  "customDatasources": {
+    "rarlab": {
+      "description": "unrar's source tarballs, as RARLAB's own download page for extras links them: RARLAB publishes no feed and no checksums, and the page links the newest tarball, betas included. Each link is a release; extractVersion below keeps the unrarsrc-<n>.tar.gz ones and their counter-style names.",
+      "defaultRegistryUrlTemplate": "https://www.rarlab.com/rar_add.htm",
+      "format": "html"
+    }
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "ARG UNRAR_VERSION, the name of the unrar tarball RARLAB links, from the rarlab datasource above, and the ARG UNRAR_SHA256 beneath it, which the update empties: go run ./cmd/divbast-pins fills an empty one in, in the same PR, from the tarball RARLAB serves then, and never rewrites a set one, so a different file under the same name fails every later run instead of being taken. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG UNRAR_VERSION=(?<currentValue>\\S+)\\nARG UNRAR_SHA256=[0-9a-f]*\\n"],
+      "depNameTemplate": "unrar",
+      "datasourceTemplate": "custom.rarlab",
+      "versioningTemplate": "loose",
+      "autoReplaceStringTemplate": "ARG UNRAR_VERSION={{{newValue}}}\nARG UNRAR_SHA256=\n"
+    }
+  ],
   "packageRules": [
+    {
+      "description": "unrar's tarballs, betas included, which RARLAB's page links, newest first. Each merges once green, on the checksum of what RARLAB served when the PR was made, which the repository's own command writes into the UNRAR_SHA256 the update emptied.",
+      "matchDepNames": ["unrar"],
+      "extractVersion": "unrarsrc-(?<version>[0-9.]+)\\.tar\\.gz$",
+      "ignoreUnstable": false,
+      "labels": ["unrar"],
+      "commitMessagePrefix": "unrar:",
+      "automerge": true,
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/divbast-pins"],
+        "fileFilters": ["Containerfile"],
+        "executionMode": "branch",
+        "installTools": { "golang": {} }
+      }
+    },
     {
       "description": "The toolchain and the Python 3.13 runtime tree stay on Python 3.13, the release Bazarr runs on, moving only within it. Renovate would otherwise move both to the newest Python DHI builds, and check-elf would no longer read the runtime Bazarr ships.",
       "matchDatasources": ["docker"],
