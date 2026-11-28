@@ -67,6 +67,17 @@ ARG UNRAR_SHA256=f61a1160d6e2ebbda2ad353c8e82f62ab4312f97fde23c6c2c982d25e0014f9
 # checks the tag still names it.
 ARG FFMPEG_VERSION=n9.1
 ARG FFMPEG_COMMIT=74e4393595cf2b5857f0da925c4e0dd74ea306e5
+# MediaInfo's sources: ZenLib, MediaInfoLib and the MediaInfo command line,
+# each a release tag and the commit it names. Renovate moves the three in
+# one PR, from each repository's release tags, and its regexes need each
+# pair adjacent and in this order. The mediainfo stage fetches each commit
+# and checks its tag still names it.
+ARG ZENLIB_VERSION=v0.4.41
+ARG ZENLIB_COMMIT=894980d3ecbc843d6ac685493f8f2ed5c2b6864c
+ARG MEDIAINFOLIB_VERSION=v26.10
+ARG MEDIAINFOLIB_COMMIT=153ad67a62172534b401e9d9a5752dc759fff77b
+ARG MEDIAINFO_VERSION=v26.10
+ARG MEDIAINFO_COMMIT=f057dd3649bc8692a83863b67770e22c9b9dd81a
 
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_PYTHON315} AS runtime-python315
@@ -353,3 +364,248 @@ COPY --from=ffmpeg /out/ /
 COPY --from=ffmpeg-records /records/ /records/
 LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
       org.opencontainers.image.description="FFmpeg's ffmpeg and ffprobe for Bazarr, built from source on Docker Hardened Images, for an image to copy by digest"
+
+# mediainfo and libmediainfo.so.0, built from MediaArea's releases: ZenLib,
+# the classes MediaInfoLib is written on, then MediaInfoLib, then the
+# mediainfo command line. Bazarr's knowit loads the library through ctypes
+# and runs the program when it cannot. ZenLib links into both statically,
+# and MediaInfoLib into the program, as MediaArea's own build of the
+# command line does, so neither needs a library of this carrier's: each
+# links the runtime's zlib, from DHI's zlib1g-dev, and C++ library, which
+# check-elf holds them to. MediaArea's build is autotools, from DHI's
+# autoconf, automake and libtool, pinned as the toolchain's packages are.
+FROM toolchain AS mediainfo
+ARG ZENLIB_VERSION
+ARG ZENLIB_COMMIT
+ARG MEDIAINFOLIB_VERSION
+ARG MEDIAINFOLIB_COMMIT
+ARG MEDIAINFO_VERSION
+ARG MEDIAINFO_COMMIT
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        autoconf=2.72-3.1+deb13u0+dhi1 \
+        automake=1:1.17-4+deb13u0+dhi0 \
+        libtool=2.5.4-4+deb13u0+dhi1 \
+        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+    && rm -rf /var/lib/apt/lists/*
+# Each fetched by commit, which git checks against its hash, and its tag
+# asked for separately, peeled, so a tag moved upstream fails the build.
+# The three sit side by side in /src, where each one's build looks for
+# the others. .git goes once checked.
+RUN retry() { \
+        for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
+        "$@"; \
+    }; \
+    fetch() { \
+        local repo="$1" tag="$2" commit="$3" head tagged; \
+        git init -q "/src/${repo}"; \
+        git -C "/src/${repo}" remote add origin "https://github.com/MediaArea/${repo}.git"; \
+        retry git -C "/src/${repo}" fetch -q --depth 1 origin "${commit}"; \
+        git -C "/src/${repo}" checkout -q --detach FETCH_HEAD; \
+        head=$(git -C "/src/${repo}" rev-parse HEAD); \
+        test "${head}" = "${commit}"; \
+        retry git -C "/src/${repo}" ls-remote origin "refs/tags/${tag}" "refs/tags/${tag}^{}" >/tmp/tag; \
+        tagged=$(awk -v tag="refs/tags/${tag}" \
+            '$2 == tag "^{}" { peeled = $1 } $2 == tag { plain = $1 } END { print (peeled != "" ? peeled : plain) }' /tmp/tag); \
+        if [[ "${tagged}" != "${commit}" ]]; then \
+            echo "${repo}'s tag ${tag} names '${tagged}', the Containerfile pins ${commit}" >&2; \
+            exit 1; \
+        fi; \
+        rm -rf "/src/${repo}/.git"; \
+    }; \
+    fetch ZenLib "${ZENLIB_VERSION}" "${ZENLIB_COMMIT}"; \
+    fetch MediaInfoLib "${MEDIAINFOLIB_VERSION}" "${MEDIAINFOLIB_COMMIT}"; \
+    fetch MediaInfo "${MEDIAINFO_VERSION}" "${MEDIAINFO_COMMIT}"
+# Every build step runs with no network, so nothing is downloaded behind
+# the pins: MediaArea's configure scripts fetch zlib or curl when they find
+# none. A stack protector and FORTIFY_SOURCE everywhere; each configure
+# adds -O2, and position-independent code, -fPIC for the libraries.
+ENV CPPFLAGS=-D_FORTIFY_SOURCE=3 \
+    CFLAGS=-fstack-protector-strong \
+    CXXFLAGS=-fstack-protector-strong
+# ZenLib as a static library only, of position-independent code, so that
+# it can link into a shared library.
+WORKDIR /src/ZenLib/Project/GNU/Library
+RUN --network=none autoreconf -fi \
+    && ./configure --enable-static --disable-shared \
+    && make -j"$(nproc)"
+# MediaInfoLib, shared for knowit and static for the program, with ZenLib
+# in it. No libcurl, so no URLs, since Bazarr reads only local files; no
+# libmms and no graphviz, so nothing is loaded at run time; and its own
+# copies of tinyxml2 and of the hash and AES routines. configure's report
+# of what it uses must be exactly that, or the build fails: a new
+# MediaInfoLib that took a library from the toolchain would need it at run
+# time. Full RELRO, as check-elf requires of every ELF file.
+WORKDIR /src/MediaInfoLib/Project/GNU/Library
+RUN --network=none autoreconf -fi \
+    && ./configure --enable-shared --enable-static --enable-staticlibs \
+        --without-libcurl --without-libmms --without-graphviz \
+        LDFLAGS="-Wl,-z,relro,-z,now" \
+        | tee /tmp/configure.log \
+    && printf '%s\n' 'ZenLib=builtin (static)' graphviz=no libcurl=no libmms=no zlib=system \
+        aes=internal md5=internal sha1=internal sha2=internal hmac=internal tinyxml2=internal >/tmp/uses \
+    && sed -n 's/^  Using \([^?]*\)? *\(.*\)$/\1=\2/p' /tmp/configure.log | diff -u /tmp/uses - \
+    && make -j"$(nproc)"
+# The program, with MediaInfoLib and ZenLib in it, as a PIE with full
+# RELRO.
+WORKDIR /src/MediaInfo/Project/GNU/CLI
+RUN --network=none autoreconf -fi \
+    && ./configure --enable-staticlibs \
+        CXXFLAGS="${CXXFLAGS} -fPIE" LDFLAGS="-pie -Wl,-z,relro,-z,now" \
+        | tee /tmp/configure.log \
+    && printf '%s\n' 'libzen=builtin (static)' 'libmediainfo=builtin (static)' >/tmp/uses \
+    && sed -n 's/^  Using \([^?]*\)? *\(.*\)$/\1=\2/p' /tmp/configure.log | diff -u /tmp/uses - \
+    && make -j"$(nproc)"
+# The program and the library, stripped, the library under its soname
+# alone, which knowit loads it by; and each project's licence. Neither may
+# import dlopen: nothing is loaded at run time.
+RUN install -D -s -m 0755 mediainfo /out/bin/mediainfo \
+    && install -D -m 0644 "$(readlink -f /src/MediaInfoLib/Project/GNU/Library/.libs/libmediainfo.so.0)" /out/lib/libmediainfo.so.0 \
+    && strip --strip-unneeded /out/lib/libmediainfo.so.0 \
+    && install -D -m 0644 /src/MediaInfo/LICENSE /out/doc/mediainfo/MediaInfo/LICENSE \
+    && install -D -m 0644 -t /out/doc/mediainfo/MediaInfoLib /src/MediaInfoLib/LICENSE /src/MediaInfoLib/License.html \
+    && install -D -m 0644 /src/ZenLib/License.txt /out/doc/mediainfo/ZenLib/License.txt \
+    && if readelf --dyn-syms -W /out/bin/mediainfo /out/lib/libmediainfo.so.0 | grep -Ew 'dlopen|dlmopen' >&2; then \
+        echo "mediainfo or libmediainfo.so.0 imports dlopen, above: something would be loaded at run time" >&2; \
+        exit 1; \
+    fi
+# The program must name MediaInfoLib's release, and the library load
+# through ctypes, as knowit loads it, and report the same release; and
+# both must read a WAV file the check writes, its format and its audio
+# track. In every build, a pull request's among them.
+COPY --chmod=0755 build/check-mediainfo.sh /usr/local/bin/check-mediainfo
+RUN check-mediainfo /out/bin /out/lib "${MEDIAINFOLIB_VERSION#v}"
+# The whole stage is the point: check-elf and the runtime trees it reads
+# sit at fixed paths in it, which the header above spells out
+# hadolint ignore=DL3067
+COPY --from=check-elf / /
+RUN install -d /records \
+    && check-elf /out/bin/mediainfo /bin/mediainfo >>/records/needs.txt \
+    && check-elf /out/lib/libmediainfo.so.0 /lib/libmediainfo.so.0 >>/records/needs.txt
+# The components: mediainfo, MediaInfoLib and ZenLib, each at its release,
+# with the commit it was built from and the licence its own files give,
+# BSD-2-Clause for MediaInfo and MediaInfoLib and zlib's for ZenLib; and
+# each component MediaInfoLib bundles in Source/ThirdParty, and ZenLib's
+# int128, which ZenLib's debian/copyright names apart. None has a notice
+# file of its own: each notice opens a source file, and that file ships
+# whole under /doc/mediainfo/<component>/. The build fails if a file is
+# missing or no longer holds its notice, and if ThirdParty gains or loses
+# a directory. Each one's licence is what its notice, or the debian/copyright
+# of the project bundling it, names, and its version what its source
+# states, or "unstated".
+RUN python3 - "${MEDIAINFO_VERSION#v}" "${MEDIAINFO_COMMIT}" \
+        "${MEDIAINFOLIB_VERSION#v}" "${MEDIAINFOLIB_COMMIT}" \
+        "${ZENLIB_VERSION#v}" "${ZENLIB_COMMIT}" >/records/sbom.cdx.json <<'EOF'
+import json, os, re, shutil, sys
+mediainfo, mediainfo_commit, mil, mil_commit, zen, zen_commit = sys.argv[1:]
+THIRDPARTY = "/src/MediaInfoLib/Source/ThirdParty"
+
+
+def fail(message):
+    sys.exit(f"ERROR: {message}")
+
+
+def commits(repo, commit):
+    return {"commits": [{"uid": commit, "url": f"https://github.com/MediaArea/{repo}/commit/{commit}"}]}
+
+
+def project(kind, name, repo, version, commit, licence):
+    return {
+        "type": kind,
+        "name": name,
+        "version": version,
+        "purl": f"pkg:github/mediaarea/{repo.lower()}@v{version}",
+        "licenses": [{"expression": licence}],
+        "pedigree": commits(repo, commit),
+    }
+
+
+def named(name):
+    return {"license": {"name": name}}
+
+
+def spdx(expression):
+    return {"expression": expression}
+
+
+def fmt_version(match):
+    v = int(match[1])
+    return f"{v // 10000}.{v // 100 % 100}.{v % 100}"
+
+
+# name: (directory, the files its notice opens, a phrase the notice holds,
+# its licence, where its version is stated: (file, pattern, form) or None)
+bundled = {
+    "aes-gladman": (f"{THIRDPARTY}/aes-gladman", ["aes.h"], "Copyright (c) 1998-2013, Brian Gladman", named("aes-gladman"), None),
+    "base64": (f"{THIRDPARTY}/base64", ["base64.h"], "by Markus Ewald", named("none stated"), ("base64.h", r"# (R\d+) ", lambda m: m[1])),
+    "fmt": (f"{THIRDPARTY}/fmt", ["format.h"], "Copyright (c) 2012 - present, Victor Zverovich", named("not named; the terms are in fmt/format.h"),
+            ("base.h", r"#define FMT_VERSION (\d+)", fmt_version)),
+    "hmac-gladman": (f"{THIRDPARTY}/hmac-gladman", ["hmac.h"], "Copyright (c) 2002, Dr Brian Gladman", named("not named; the terms are in hmac-gladman/hmac.h"), None),
+    "jni": (f"{THIRDPARTY}/jni", ["jni.h"], "Licensed under the Apache License, Version 2.0", spdx("Apache-2.0"), None),
+    "md5": (f"{THIRDPARTY}/md5", ["md5.c"], "This code is in the public domain", named("public domain"), None),
+    "sha1-gladman": (f"{THIRDPARTY}/sha1-gladman", ["sha1.h"], "Copyright (c) 1998-2010, Brian Gladman", named("not named; the terms are in sha1-gladman/sha1.h"), None),
+    "sha2-gladman": (f"{THIRDPARTY}/sha2-gladman", ["sha2.h"], "Copyright (c) 1998-2010, Brian Gladman", named("not named; the terms are in sha2-gladman/sha2.h"), None),
+    "tfsxml": (f"{THIRDPARTY}/tfsxml", ["tfsxml.h"], "(MIT License)", spdx("MIT"), None),
+    "tinyxml2": (f"{THIRDPARTY}/tinyxml2", ["tinyxml2.h"], "This notice may not be removed or altered", spdx("Zlib"),
+                 ("tinyxml2.h", r"#define TINYXML2_MAJOR_VERSION (\d+)\n#define TINYXML2_MINOR_VERSION (\d+)\n#define TINYXML2_PATCH_VERSION (\d+)",
+                  lambda m: ".".join(m.groups()))),
+    "int128": ("/src/ZenLib/Source/ZenLib", ["int128u.h", "int128s.h"], "Copyright (C) 2005, Jan Ringos", spdx("Zlib"),
+               ("int128u.h", r"Version: ([0-9.]+)", lambda m: m[1])),
+}
+found = {entry.name for entry in os.scandir(THIRDPARTY) if entry.is_dir()}
+expected = {os.path.basename(d) for d, *_ in bundled.values() if d.startswith(THIRDPARTY)}
+if found != expected:
+    fail(f"MediaInfoLib's Source/ThirdParty holds {sorted(found)}, not {sorted(expected)}: a component was added or removed; give it its notice and licence here")
+
+components = [
+    project("application", "mediainfo", "MediaInfo", mediainfo, mediainfo_commit, "BSD-2-Clause"),
+    project("library", "MediaInfoLib", "MediaInfoLib", mil, mil_commit, "BSD-2-Clause"),
+    project("library", "ZenLib", "ZenLib", zen, zen_commit, "Zlib"),
+]
+for name, (directory, notices, phrase, licence, stated) in bundled.items():
+    for notice in notices:
+        path = f"{directory}/{notice}"
+        if not os.path.isfile(path):
+            fail(f"{path}, which holds {name}'s notice, is missing")
+        with open(path, encoding="utf-8", errors="replace") as f:
+            if phrase not in f.read():
+                fail(f"{path} no longer holds {name}'s notice ({phrase!r})")
+        os.makedirs(f"/out/doc/mediainfo/{name}", exist_ok=True)
+        shutil.copyfile(path, f"/out/doc/mediainfo/{name}/{notice}")
+    version = "unstated"
+    if stated:
+        file, pattern, form = stated
+        with open(f"{directory}/{file}", encoding="utf-8", errors="replace") as f:
+            match = re.search(pattern, f.read())
+        if not match:
+            fail(f"{directory}/{file} no longer states {name}'s version as {pattern!r}")
+        version = form(match)
+    repo, commit = ("ZenLib", zen_commit) if directory.startswith("/src/ZenLib/") else ("MediaInfoLib", mil_commit)
+    components.append({
+        "type": "library",
+        "name": name,
+        "version": version,
+        "description": f"bundled in {repo}, {directory.removeprefix(f'/src/{repo}/')}",
+        "licenses": [licence],
+        "pedigree": commits(repo, commit),
+    })
+
+json.dump({"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "components": components}, sys.stdout, indent=2)
+print()
+EOF
+
+FROM mediainfo AS mediainfo-records
+ARG PACKAGE
+ARG TAG
+ARG TARGETARCH
+ARG TOOLCHAIN_IMAGE
+ARG RECIPE_SHA256
+COPY --chmod=0755 build/records.sh /tmp/records.sh
+RUN /tmp/records.sh
+
+FROM scratch AS mediainfo-carrier
+COPY --from=mediainfo /out/ /
+COPY --from=mediainfo-records /records/ /records/
+LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
+      org.opencontainers.image.description="MediaArea's mediainfo and libmediainfo.so.0, built from source on Docker Hardened Images, for an image to copy by digest"

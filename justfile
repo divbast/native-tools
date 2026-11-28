@@ -69,20 +69,54 @@ build-variant VARIANT:
 # ffmpeg variant's stage runs build/check-ffmpeg.sh, which holds its lists
 # to variants/VARIANT.expect, its TLS to verifying the peer by default and
 # its muxers to one for .mka, and prints the diff to read when the lists
-# differ. A variant with no check is refused before anything is built.
+# differ. A mediainfo variant's stage runs build/check-mediainfo.sh, and
+# this then runs mediainfo and loads libmediainfo.so.0 through ctypes again
+# in the Python 3.13 runtime, from /usr/local/mediainfo, where knowit looks
+# for them. A variant with no check is refused before anything is built.
 check-variant VARIANT:
     #!/usr/bin/env bash
     set -euo pipefail
     VARIANT={{ quote(VARIANT) }}
     case "${VARIANT}" in
-    ffmpeg-*) ;;
+    ffmpeg-* | mediainfo-*) ;;
     *)
         echo "check-variant: no check for ${VARIANT}" >&2
         exit 1
         ;;
     esac
     {{ just_executable() }} build-variant "${VARIANT}"
-    echo "check-variant: ${VARIANT}'s build holds it to variants/${VARIANT}.expect, and passed"
+    if [[ "${VARIANT}" == ffmpeg-* ]]; then
+        echo "check-variant: ${VARIANT}'s build holds it to variants/${VARIANT}.expect, and passed"
+        exit 0
+    fi
+    {{ just_executable() }} _check-mediainfo-runtime "${VARIANT}"
+
+# A mediainfo variant's carrier, built, run where Bazarr runs it: in the
+# Python 3.13 runtime, mounted at /usr/local/mediainfo, where knowit looks.
+# mediainfo must name the Containerfile's MediaInfoLib, and ctypes must
+# load libmediainfo.so.0 and get a handle from MediaInfo_New.
+_check-mediainfo-runtime VARIANT:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    VARIANT={{ quote(VARIANT) }}
+    runtime=$(sed -n 's/^ARG RUNTIME_PYTHON313=//p' Containerfile)
+    want="MediaInfoLib - v$(sed -n 's/^ARG MEDIAINFOLIB_VERSION=v//p' Containerfile)"
+    run=({{ ENGINE }} run --rm --network none --mount "type=image,source=localhost/native-tools:${VARIANT},target=/usr/local/mediainfo")
+    banner=$("${run[@]}" --entrypoint /usr/local/mediainfo/bin/mediainfo "${runtime}" --Version) || true
+    loaded=$("${run[@]}" --entrypoint python3 "${runtime}" -c "import ctypes; l=ctypes.CDLL('/usr/local/mediainfo/lib/libmediainfo.so.0'); print(bool(l.MediaInfo_New()))") || true
+    failed=0
+    if ! grep -Fxq "${want}" <<<"${banner}"; then
+        printf 'check-variant: in %s, mediainfo --Version printed "%s", not %s\n' "${runtime}" "${banner}" "${want}" >&2
+        failed=1
+    fi
+    if [[ "${loaded}" != True ]]; then
+        echo "check-variant: in ${runtime}, ctypes printed \"${loaded}\" for libmediainfo.so.0's MediaInfo_New, not True" >&2
+        failed=1
+    fi
+    if ((failed)); then
+        exit 1
+    fi
+    echo "check-variant: ${VARIANT}'s mediainfo prints ${want}, and ctypes loads its libmediainfo.so.0 in ${runtime%%@*}"
 
 # Every lint gate and the Go tests: CI runs this recipe, so the tests gate
 # every pull request. BuildKit's own checks run in every build instead, as

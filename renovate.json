@@ -28,6 +28,36 @@
       "datasourceTemplate": "github-tags",
       "versioningTemplate": "regex:^n(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
       "autoReplaceStringTemplate": "ARG FFMPEG_VERSION={{{newValue}}}\nARG FFMPEG_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG ZENLIB_VERSION and the ARG ZENLIB_COMMIT beneath it, captured together, from MediaArea/ZenLib's tags: its digest is the commit the tag names, which the mediainfo stage checks out and checks the tag still names. The versioning reads release tags alone, v0.4.41, so MediaArea's older tag shapes never match. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG ZENLIB_VERSION=(?<currentValue>\\S+)\\nARG ZENLIB_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "MediaArea/ZenLib",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG ZENLIB_VERSION={{{newValue}}}\nARG ZENLIB_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG MEDIAINFOLIB_VERSION and the ARG MEDIAINFOLIB_COMMIT beneath it, captured together, from MediaArea/MediaInfoLib's tags: its digest is the commit the tag names, which the mediainfo stage checks out and checks the tag still names. The versioning reads release tags alone, v26.10, so MediaArea's older tag shapes never match. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG MEDIAINFOLIB_VERSION=(?<currentValue>\\S+)\\nARG MEDIAINFOLIB_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "MediaArea/MediaInfoLib",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG MEDIAINFOLIB_VERSION={{{newValue}}}\nARG MEDIAINFOLIB_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG MEDIAINFO_VERSION and the ARG MEDIAINFO_COMMIT beneath it, captured together, from MediaArea/MediaInfo's tags: its digest is the commit the tag names, which the mediainfo stage checks out and checks the tag still names. The versioning reads release tags alone, v26.10, so MediaArea's older tag shapes never match. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG MEDIAINFO_VERSION=(?<currentValue>\\S+)\\nARG MEDIAINFO_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "MediaArea/MediaInfo",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG MEDIAINFO_VERSION={{{newValue}}}\nARG MEDIAINFO_COMMIT={{{newDigest}}}"
     }
   ],
   "packageRules": [
@@ -51,6 +81,15 @@
       "matchDepNames": ["FFmpeg/FFmpeg"],
       "labels": ["ffmpeg"],
       "commitMessagePrefix": "ffmpeg:",
+      "automerge": true
+    },
+    {
+      "description": "MediaInfo's three sources, ZenLib, MediaInfoLib and the MediaInfo command line, in one PR whatever each update is, since MediaInfoLib and MediaInfo release together and the program is built from all three. Each merges once every check passes: the mediainfo stage fails on a tag that no longer names its commit, on configure taking a library this build does not ship, on a program or library that does not report MediaInfoLib's release, on a library ctypes cannot load, and on a library a consumer's runtime does not ship.",
+      "matchDepNames": ["MediaArea/ZenLib", "MediaArea/MediaInfoLib", "MediaArea/MediaInfo"],
+      "groupName": "MediaInfo",
+      "separateMajorMinor": false,
+      "labels": ["mediainfo"],
+      "commitMessagePrefix": "mediainfo:",
       "automerge": true
     },
     {

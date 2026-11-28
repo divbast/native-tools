@@ -183,7 +183,14 @@ this project's one record of LLM involvement.
   equal `variants/<variant>.expect`, whose ffmpeg must write a `.mka` and
   whose `tls_verify` must default to true. A change to an ffmpeg variant's
   lists, or a new FFmpeg, fails the build with the diff; read each line,
-  then apply it to the `.expect`
+  then apply it to the `.expect`. A mediainfo variant's stage runs
+  `build/check-mediainfo.sh`: mediainfo must name the pinned MediaInfoLib,
+  and libmediainfo.so.0 must load through ctypes and report the same, and
+  both must read a WAV file the check writes, its format and audio track.
+  The stage fails too when a notice it ships, MediaInfoLib's bundled
+  components' among them, is missing or no longer holds its notice.
+  `check-variant` then runs mediainfo, and ctypes on the library, again in
+  the Python 3.13 runtime, the carrier mounted at `/usr/local/mediainfo`
 - `just ci` runs every gate. Run it before committing; `just lint` is
   enough for a commit that changes only documentation. The gates that call
   GitHub take a fine-grained token in `GITHUB_TOKEN`

@@ -58,5 +58,8 @@ installs the tools in `mise.toml`. `just build-variant <package>-<tag>`
 builds one variant's carrier for this machine, and needs a `docker login
 dhi.io` first. An FFmpeg variant's build fails unless it
 lists exactly the components in `variants/<package>-<tag>.expect` and
-verifies a TLS peer by default; `just check-variant <package>-<tag>`
-runs that build. `just ci` runs every gate.
+verifies a TLS peer by default, and a MediaInfo variant's unless its
+`mediainfo` and its `libmediainfo.so.0`, loaded through ctypes, report the
+pinned MediaInfoLib. `just check-variant <package>-<tag>` runs that build,
+and for MediaInfo runs both again in the Python 3.13 runtime. `just ci`
+runs every gate.
