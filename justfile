@@ -65,6 +65,25 @@ build-variant VARIANT:
     done <<<"${out}"
     {{ ENGINE }} build "${args[@]}" -t "localhost/native-tools:${VARIANT}" -f Containerfile .
 
+# Build one variant's carrier, whose build checks what it holds. An
+# ffmpeg variant's stage runs build/check-ffmpeg.sh, which holds its lists
+# to variants/VARIANT.expect, its TLS to verifying the peer by default and
+# its muxers to one for .mka, and prints the diff to read when the lists
+# differ. A variant with no check is refused before anything is built.
+check-variant VARIANT:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    VARIANT={{ quote(VARIANT) }}
+    case "${VARIANT}" in
+    ffmpeg-*) ;;
+    *)
+        echo "check-variant: no check for ${VARIANT}" >&2
+        exit 1
+        ;;
+    esac
+    {{ just_executable() }} build-variant "${VARIANT}"
+    echo "check-variant: ${VARIANT}'s build holds it to variants/${VARIANT}.expect, and passed"
+
 # Every lint gate and the Go tests: CI runs this recipe, so the tests gate
 # every pull request. BuildKit's own checks run in every build instead, as
 # the Containerfile's check directive makes each warning an error: they

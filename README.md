@@ -56,4 +56,7 @@ new index is attested and that attestation verified as apps verify it.
 `just setup` fetches divbast/ci at the commit the workflows pin and
 installs the tools in `mise.toml`. `just build-variant <package>-<tag>`
 builds one variant's carrier for this machine, and needs a `docker login
-dhi.io` first. `just ci` runs every gate.
+dhi.io` first. An FFmpeg variant's build fails unless it
+lists exactly the components in `variants/<package>-<tag>.expect` and
+verifies a TLS peer by default; `just check-variant <package>-<tag>`
+runs that build. `just ci` runs every gate.

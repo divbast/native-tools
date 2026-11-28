@@ -18,6 +18,16 @@
       "datasourceTemplate": "custom.rarlab",
       "versioningTemplate": "loose",
       "autoReplaceStringTemplate": "ARG UNRAR_VERSION={{{newValue}}}\nARG UNRAR_SHA256=\n"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG FFMPEG_VERSION and the ARG FFMPEG_COMMIT beneath it, captured together so one PR moves both, from FFmpeg's tags. Its digest is the commit the tag names, which the ffmpeg stage checks out and checks the tag still names. The versioning reads release tags alone, n9.0.3 or n9.1, so a development tag such as n9.1-dev never matches. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG FFMPEG_VERSION=(?<currentValue>\\S+)\\nARG FFMPEG_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "FFmpeg/FFmpeg",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^n(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG FFMPEG_VERSION={{{newValue}}}\nARG FFMPEG_COMMIT={{{newDigest}}}"
     }
   ],
   "packageRules": [
@@ -35,6 +45,13 @@
         "executionMode": "branch",
         "installTools": { "golang": {} }
       }
+    },
+    {
+      "description": "FFmpeg's releases, majors among them, each merging once every check passes: the ffmpeg stage fails on a component configure cannot build, on a version other than the tag's, on any difference between what it built and variants/ffmpeg-bazarr.expect, on a TLS that does not verify the peer by default, and on a library a consumer's runtime does not ship.",
+      "matchDepNames": ["FFmpeg/FFmpeg"],
+      "labels": ["ffmpeg"],
+      "commitMessagePrefix": "ffmpeg:",
+      "automerge": true
     },
     {
       "description": "The toolchain and the Python 3.13 runtime tree stay on Python 3.13, the release Bazarr runs on, moving only within it. Renovate would otherwise move both to the newest Python DHI builds, and check-elf would no longer read the runtime Bazarr ships.",

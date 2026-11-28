@@ -178,6 +178,12 @@ this project's one record of LLM involvement.
 - `just build-variant <variant>` builds one variant's carrier for this
   machine's architecture as `localhost/native-tools:<variant>`. dhi.io
   needs a `docker login` first
+- `just check-variant <variant>` builds it, and the build checks it: an
+  ffmpeg variant's stage runs `build/check-ffmpeg.sh`, whose lists must
+  equal `variants/<variant>.expect`, whose ffmpeg must write a `.mka` and
+  whose `tls_verify` must default to true. A change to an ffmpeg variant's
+  lists, or a new FFmpeg, fails the build with the diff; read each line,
+  then apply it to the `.expect`
 - `just ci` runs every gate. Run it before committing; `just lint` is
   enough for a commit that changes only documentation. The gates that call
   GitHub take a fine-grained token in `GITHUB_TOKEN`
