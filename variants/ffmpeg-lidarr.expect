@@ -1,0 +1,179 @@
+Formats:
+ D.. = Demuxing supported
+ .E. = Muxing supported
+ ..d = Is a device
+ ---
+ D   aac             raw ADTS AAC (Advanced Audio Coding)
+ D   ac3             raw AC-3
+ D   aiff            Audio IFF
+ D   ape             Monkey's Audio
+ D   asf             ASF (Advanced / Active Streaming Format)
+ D   bmp_pipe        piped bmp sequence
+ D   caf             Apple CAF (Core Audio Format)
+ D   dts             raw DTS
+ D   eac3            raw E-AC-3
+ D   flac            raw FLAC
+ D   gif_pipe        piped gif sequence
+ D   image2          image2 sequence
+ D   image2pipe      piped image2 sequence
+ D   jpeg_pipe       piped jpeg sequence
+ D   loas            LOAS AudioSyncStream
+ D   matroska,webm   Matroska / WebM
+ D   mlp             raw MLP
+ D   mov,mp4,m4a,3gp,3g2,mj2 QuickTime / MOV
+ D   mp3             MP2/3 (MPEG audio layer 2/3)
+ D   ogg             Ogg
+ D   png_pipe        piped png sequence
+ D   tiff_pipe       piped tiff sequence
+ D   truehd          raw TrueHD
+ D   w64             Sony Wave64
+ D   wav             WAV / WAVE (Waveform Audio)
+ D   webp_pipe       piped webp sequence
+ D   wv              WavPack
+Decoders:
+ V..... = Video
+ A..... = Audio
+ S..... = Subtitle
+ .F.... = Frame-level multithreading
+ ..S... = Slice-level multithreading
+ ...X.. = Codec is experimental
+ ....B. = Supports draw_horiz_band
+ .....D = Supports direct rendering method 1
+ ------
+ V....D bmp                  BMP (Windows and OS/2 bitmap)
+ V....D gif                  GIF (Graphics Interchange Format)
+ V....D mjpeg                MJPEG (Motion JPEG)
+ VF...D png                  PNG (Portable Network Graphics) image
+ VF...D tiff                 TIFF image
+ VFS..D vp8                  On2 VP8
+ VF...D webp                 WebP image
+ A....D aac                  AAC (Advanced Audio Coding)
+ A....D aac_fixed            AAC (Advanced Audio Coding) (codec aac)
+ A....D aac_latm             AAC LATM (Advanced Audio Coding LATM syntax)
+ A....D ac3                  ATSC A/52A (AC-3)
+ A....D ac3_fixed            ATSC A/52A (AC-3) (codec ac3)
+ AF...D alac                 ALAC (Apple Lossless Audio Codec)
+ A....D ape                  Monkey's Audio
+ A....D dca                  DCA (DTS Coherent Acoustics) (codec dts)
+ A....D eac3                 ATSC A/52B (AC-3, E-AC-3)
+ AF...D flac                 FLAC (Free Lossless Audio Codec)
+ A....D mlp                  MLP (Meridian Lossless Packing)
+ A....D mp1                  MP1 (MPEG audio layer 1)
+ A....D mp1float             MP1 (MPEG audio layer 1) (codec mp1)
+ A....D mp2                  MP2 (MPEG audio layer 2)
+ A....D mp2float             MP2 (MPEG audio layer 2) (codec mp2)
+ A....D mp3float             MP3 (MPEG audio layer 3) (codec mp3)
+ A....D mp3                  MP3 (MPEG audio layer 3)
+ A....D opus                 Opus
+ A....D pcm_alaw             PCM A-law / G.711 A-law
+ A....D pcm_bluray           PCM signed 16|20|24-bit big-endian for Blu-ray media
+ A....D pcm_dvd              PCM signed 16|20|24-bit big-endian for DVD-Video media
+ A....D pcm_f16le            PCM 16.8 floating point little-endian
+ A....D pcm_f24le            PCM 24.0 floating point little-endian
+ A....D pcm_f32be            PCM 32-bit floating point big-endian
+ A....D pcm_f32le            PCM 32-bit floating point little-endian
+ A....D pcm_f64be            PCM 64-bit floating point big-endian
+ A....D pcm_f64le            PCM 64-bit floating point little-endian
+ A....D pcm_lxf              PCM signed 20-bit little-endian planar
+ A....D pcm_mulaw            PCM mu-law / G.711 mu-law
+ A....D pcm_s16be            PCM signed 16-bit big-endian
+ A....D pcm_s16be_planar     PCM signed 16-bit big-endian planar
+ A....D pcm_s16le            PCM signed 16-bit little-endian
+ A....D pcm_s16le_planar     PCM signed 16-bit little-endian planar
+ A....D pcm_s24be            PCM signed 24-bit big-endian
+ A....D pcm_s24daud          PCM D-Cinema audio signed 24-bit
+ A....D pcm_s24le            PCM signed 24-bit little-endian
+ A....D pcm_s24le_planar     PCM signed 24-bit little-endian planar
+ A....D pcm_s32be            PCM signed 32-bit big-endian
+ A....D pcm_s32le            PCM signed 32-bit little-endian
+ A....D pcm_s32le_planar     PCM signed 32-bit little-endian planar
+ A....D pcm_s64be            PCM signed 64-bit big-endian
+ A....D pcm_s64le            PCM signed 64-bit little-endian
+ A....D pcm_s8               PCM signed 8-bit
+ A....D pcm_s8_planar        PCM signed 8-bit planar
+ A....D pcm_sga              PCM SGA
+ A....D pcm_u16be            PCM unsigned 16-bit big-endian
+ A....D pcm_u16le            PCM unsigned 16-bit little-endian
+ A....D pcm_u24be            PCM unsigned 24-bit big-endian
+ A....D pcm_u24le            PCM unsigned 24-bit little-endian
+ A....D pcm_u32be            PCM unsigned 32-bit big-endian
+ A....D pcm_u32le            PCM unsigned 32-bit little-endian
+ A....D pcm_u8               PCM unsigned 8-bit
+ A....D pcm_vidc             PCM Archimedes VIDC
+ A....D truehd               TrueHD
+ A....D vorbis               Vorbis
+ AF...D wavpack              WavPack
+ A....D wmalossless          Windows Media Audio Lossless
+ A....D wmapro               Windows Media Audio 9 Professional
+ A....D wmav1                Windows Media Audio 1
+ A....D wmav2                Windows Media Audio 2
+Encoders:
+ V..... = Video
+ A..... = Audio
+ S..... = Subtitle
+ .F.... = Frame-level multithreading
+ ..S... = Slice-level multithreading
+ ...X.. = Codec is experimental
+ ....B. = Supports draw_horiz_band
+ .....D = Supports direct rendering method 1
+ ------
+ VFS..D mjpeg                MJPEG (Motion JPEG)
+ A....D aac                  AAC (Advanced Audio Coding)
+ A....D alac                 ALAC (Apple Lossless Audio Codec)
+ A....D flac                 FLAC (Free Lossless Audio Codec)
+ A....D libmp3lame           libmp3lame MP3 (MPEG audio layer 3) (codec mp3)
+ A....D libopus              libopus Opus (codec opus)
+ A....D libvorbis            libvorbis (codec vorbis)
+Formats:
+ D.. = Demuxing supported
+ .E. = Muxing supported
+ ..d = Is a device
+ ---
+  E  adts            ADTS AAC (Advanced Audio Coding)
+  E  flac            raw FLAC
+  E  image2          image2 sequence
+  E  ipod            iPod H.264 MP4 (MPEG-4 Part 14)
+  E  mov             QuickTime / MOV
+  E  mp3             MP3 (MPEG audio layer 3)
+  E  mp4             MP4 (MPEG-4 Part 14)
+  E  ogg             Ogg
+  E  opus            Ogg Opus
+Supported file protocols:
+Input:
+  file
+  pipe
+Output:
+  file
+  pipe
+Filters:
+  T.. = Timeline support
+  .S. = Slice threading
+  A = Audio input/output
+  V = Video input/output
+  N = Dynamic number and/or type of input/output
+  | = Source or sink filter
+  ------
+ .. aformat           A->A       Convert the input audio to one of the specified formats.
+ .. anull             A->A       Pass the source unchanged to the output.
+ .. aresample         A->A       Resample audio data.
+ .. atrim             A->A       Pick one continuous section from the input, drop the rest.
+ T. alphamerge        VV->V      Copy the luma value of the second input into the alpha channel of the first input.
+ .. crop              V->V       Crop the input video.
+ .. format            V->V       Convert the input video to one of the specified pixel formats.
+ TS hflip             V->V       Horizontally flip the input video.
+ .. null              V->V       Pass the source unchanged to the output.
+ TS rotate            V->V       Rotate the input image.
+ .. scale             V->V       Scale the input video size and/or convert the image format.
+ .S transpose         V->V       Transpose input video.
+ .. trim              V->V       Pick one continuous section from the input, drop the rest.
+ T. vflip             V->V       Flip the input video vertically.
+ .. abuffer           |->A       Buffer audio frames, and make them accessible to the filterchain.
+ .. buffer            |->V       Buffer video frames, and make them accessible to the filterchain.
+ .. abuffersink       A->|       Buffer audio frames, and make them available to the end of the filter graph.
+ .. buffersink        V->|       Buffer video frames, and make them available to the end of the filter graph.
+Bitstream filters:
+aac_adtstoasc
+vp9_superframe
+source
+sink
+

@@ -20,14 +20,14 @@ Image that ships those libraries, never on scratch.
 |---|---|---|
 | `ghcr.io/divbast/unrar:latest` | RARLAB's `unrar`, at `/unrar`, and its licence under `/doc/unrar/` | Bazarr; SABnzbd and Calibre are planned |
 | `ghcr.io/divbast/ffmpeg:bazarr` | `ffmpeg` and `ffprobe`, side by side in `/bin`, and FFmpeg's licence under `/doc/ffmpeg/` | Bazarr |
+| `ghcr.io/divbast/ffmpeg:lidarr` | `ffmpeg` and `ffprobe`, side by side in `/bin`, with LAME, Ogg, Opus and Vorbis linked in; FFmpeg's licence under `/doc/ffmpeg/`, and the notice of each of those libraries under `/doc/mp3lame/`, `/doc/ogg/`, `/doc/opus/` and `/doc/vorbis/` | Lidarr is planned |
+| `ghcr.io/divbast/ffmpeg:servarr` | `ffprobe` alone, in `/bin`, with dav1d linked in and two patches to FFmpeg applied; FFmpeg's licence and the patches under `/doc/ffmpeg/` (`/doc/ffmpeg/patches/`), and dav1d's licence under `/doc/dav1d/` | Sonarr and Radarr are planned |
 | `ghcr.io/divbast/mediainfo:latest` | the `mediainfo` program in `/bin`, `libmediainfo.so.0` in `/lib`, and the licences of MediaInfo, MediaInfoLib, ZenLib and the code MediaInfoLib bundles under `/doc/mediainfo/` | Bazarr |
 | `:<tag>-amd64`, `:<tag>-arm64` | what each publish pushes first, to make the index above from | no one: not for use |
 | `:<tag>-staging` | the index each publish attests and verifies before it moves `:<tag>` to it | no one: not for use |
 
 Each tag is the index of one variant, for amd64 and arm64, and each
-variant is one file, `variants/<package>-<tag>.env`. Lidarr, Sonarr and
-Radarr are planned to copy FFmpeg builds of their own, as further variants
-of `ffmpeg`.
+variant is one file, `variants/<package>-<tag>.env`.
 
 Each index's `org.opencontainers.image.revision` annotation is the commit
 it was built from. It can be older than main: a merge that changes
@@ -53,6 +53,21 @@ The `mediainfo` program links MediaInfoLib statically and needs nothing
 beside it. `/usr/local/mediainfo/lib/libmediainfo.so.0` is for Python's
 `ctypes`, as Bazarr's `knowit` loads it. Each carrier's licence notices
 sit under `/doc/<tool>`, and an app copies them with the binaries.
+`ffmpeg:lidarr` also holds the notices of the codec libraries it links in,
+each under `/doc/<library>/`, and `ffmpeg:servarr` dav1d's, under
+`/doc/dav1d/`. An app copies those too:
+
+```dockerfile
+COPY --from=ghcr.io/divbast/ffmpeg:lidarr@sha256:<digest> /doc/ /usr/local/share/doc/
+```
+
+`ffmpeg:servarr` holds `ffprobe` and no `ffmpeg`. Sonarr and Radarr run
+it from their own directory:
+
+```dockerfile
+COPY --from=ghcr.io/divbast/ffmpeg:servarr@sha256:<digest> --chmod=0755 /bin/ffprobe /app/bin/ffprobe
+COPY --from=ghcr.io/divbast/ffmpeg:servarr@sha256:<digest> /doc/ /usr/local/share/doc/
+```
 
 The digest is the tag's index, which covers both architectures. Before the
 image builds, the app's CI runs `divbast-verify-images`
@@ -90,10 +105,18 @@ Besides the tool's files, every carrier holds three records under
   tool was built from, each with its version, its licence and its source (a
   SHA-256 under `hashes`, or a commit under `pedigree.commits`), and a
   `purl` or a `cpe`, which a scanner matches it by. One component is named
-  for the package. `ffmpeg:bazarr` holds one component,
-  `unrar:latest` one, and `mediainfo:latest` one for each of mediainfo,
-  MediaInfoLib and ZenLib and one for each project's code that MediaInfoLib
-  bundles.
+  for the package. `ffmpeg:bazarr` holds one component; `ffmpeg:lidarr`
+  five, `ffmpeg` and the DHI package of each codec library it links in,
+  `libmp3lame-dev`, `libogg-dev`, `libopus-dev` and `libvorbis-dev`, each
+  by its `pkg:deb/dhi` purl and the SHA-256 of its `.deb`, which differ
+  by architecture; `ffmpeg:servarr` two, `ffmpeg` and `dav1d`, each by
+  its CPE and the commit it was built from; `unrar:latest` one; and
+  `mediainfo:latest` one for each
+  of mediainfo, MediaInfoLib and ZenLib and one for each project's code
+  that MediaInfoLib bundles. In `ffmpeg:servarr`, the `ffmpeg` component
+  also names each patch applied to FFmpeg, under `pedigree.patches`, by
+  its URL at the pinned commit, and gives each patch's SHA-256 as a
+  property.
 
 Every ELF file in a carrier is position-independent, bound at load, has a
 read-only relocation table, and needs no library that the runtime of an
@@ -164,12 +187,29 @@ file, and these run for each tool:
 - **FFmpeg**: the lists of demuxers, decoders, encoders, muxers, protocols,
   filters and bitstream filters that `ffmpeg` prints must equal
   `variants/<package>-<tag>.expect`, which holds each list as `ffmpeg`
-  prints it. On a difference, the build prints the diff. `ffmpeg` must
-  write a file named `.mka`, which needs the `matroska_audio` muxer, as
-  `ffsubsync` names its audio copy. And `ffprobe`'s `tls_verify` must
-  default to true, so that a TLS connection checks the peer's certificate.
+  prints it. For `ffmpeg:servarr`, which builds `ffprobe` alone, `ffprobe`
+  prints the lists, its encoders, muxers and filters are empty, and the
+  build fails if an `ffmpeg` is beside it. On a difference, the build
+  prints the diff. Each program built must name the pinned release. When a
+  build has the `tls`
+  protocol, as `ffmpeg:bazarr` has, `ffprobe`'s `tls_verify` must default
+  to true, so that a TLS connection checks the peer's certificate. For
+  `ffmpeg:bazarr`, `ffmpeg` must also write a file named `.mka`, which
+  needs the `matroska_audio` muxer, as `ffsubsync` names its audio copy.
   `configure` also fails the build on any warning, such as a name in a list
-  that this FFmpeg no longer builds.
+  that this FFmpeg no longer builds. For `ffmpeg:lidarr`, the build also
+  fails when a codec library's static archive is missing, or when a
+  library's notice gives a licence the build has no SPDX identifier for.
+  For `ffmpeg:servarr`, the build also fails when dav1d's tag no longer
+  names the pinned commit, when its `meson.build` names another release,
+  when dav1d's build installs a shared library, when its library calls
+  no stack protector or `FORTIFY_SOURCE` check, and when its `COPYING` no
+  longer gives the BSD-2-Clause terms. meson and ninja, which build
+  dav1d, are fetched by commit in the same way, and each must report the
+  release of its tag. Neither is in the carrier. The build also fails
+  when Openur's tag no longer names the pinned commit, when Openur has no
+  patch for the pinned FFmpeg's release, when a patch file does not hash
+  to its pinned SHA-256, and when a patch does not apply whole.
 - **MediaInfo**: `mediainfo --Version` must name the pinned MediaInfoLib
   and `libmediainfo.so.0` must load through Python's `ctypes` and report
   the same version. Both must read a WAV file the check writes, and find
@@ -196,6 +236,39 @@ Each build includes what its app uses and leaves out the rest:
   no devices and no scaler. Of the libraries outside glibc it links only
   OpenSSL and zlib, from the runtime. On amd64 it is built without
   FFmpeg's x86 assembly, because DHI's repository has no `nasm`.
+- **ffmpeg:lidarr** builds only the formats Lidarr's plugins meet in music
+  downloads and their cover art. Its decoders are MPEG audio layers 1 to
+  3, AAC, Opus, Vorbis, WMA 1, 2, Pro and Lossless, AC-3, E-AC-3, DTS,
+  FLAC, ALAC, WavPack, Monkey's Audio, TrueHD, MLP, every native PCM, and
+  JPEG, PNG, BMP, GIF, WebP (with VP8) and TIFF. Its encoders are LAME's
+  MP3, libopus, libvorbis, AAC, FLAC, ALAC and MJPEG. Its muxers are MP3,
+  ADTS, M4A, MP4, Ogg, Opus, FLAC and image2, and its protocols file and
+  pipe alone: it is built without network. It has no devices. LAME, Ogg,
+  Opus and Vorbis, from DHI's packages, link in statically; of the
+  libraries outside glibc it needs only zlib, from the runtime. It is
+  built without `--enable-gpl`, so its licence is LGPL-2.1-or-later. On
+  amd64 it is built without FFmpeg's x86 assembly, as `ffmpeg:bazarr` is.
+- **ffmpeg:servarr** is `ffprobe` alone, for Sonarr and Radarr, which run
+  it on each file they import to read its media information. It has no
+  `ffmpeg`, no encoders, no muxers, no filters, no scaler and no network,
+  and its one protocol is file. Its demuxers, parsers and bitstream
+  filters are those of `ffmpeg:bazarr`. Its decoders are every video
+  decoder FFmpeg has of its own, none of the hardware ones; dav1d's AV1
+  decoder, which FFmpeg picks first; the audio decoders of
+  `ffmpeg:bazarr`; and every subtitle decoder FFmpeg has of its own. dav1d
+  is built from VideoLAN's source with meson and ninja and links in
+  statically. Of the libraries outside glibc it needs only zlib, from the
+  runtime. It is built with `--enable-gpl`, so its licence is
+  GPL-2.0-or-later. Its FFmpeg source has two patches from Openur's
+  [ffprobe-static-build](https://github.com/Openur/ffprobe-static-build),
+  which builds the ffprobe Sonarr and Radarr ship from NuGet, so that
+  this one reads files as that one does: an H.264 or HEVC stream whose
+  container gives no codec tag takes `x264` or `x265` when the encoder's
+  SEI names it, and a DTS stream flagged ES reports the `DTS-ES` profile.
+  Both are fetched from a pinned commit, each held to its SHA-256, and
+  ship under `/doc/ffmpeg/patches/`. No other variant is patched. On
+  amd64, FFmpeg and dav1d are built without their x86 assembly, as
+  `ffmpeg:bazarr` is.
 - **mediainfo:latest** is built without libcurl, so it reads local files
   only and takes no URL, and without libmms and graphviz. Nothing is
   loaded at run time, and its build fails if either file imports `dlopen`.
@@ -240,9 +313,18 @@ and the stall check's slots come from that list.
   - an `ADD` of a remote URL without a `--checksum=` that opens with
     `sha256:`, `sha384:` or `sha512:` written out;
   - a `Containerfile.dockerignore`.
-- A variant of an existing package, such as another `ffmpeg` build, needs
-  only the file, and for FFmpeg its `.expect` with the `.expect.license`
-  sidecar that REUSE needs.
+- A variant of an existing package needs the file, and for FFmpeg its
+  `.expect` with the `.expect.license` sidecar that REUSE needs. An FFmpeg
+  variant also has three stages of its own, `ffmpeg-<tag>`,
+  `ffmpeg-<tag>-records` and `ffmpeg-<tag>-carrier`, the first `FROM
+  ffmpeg-source`, which holds FFmpeg's source. That stage installs the
+  libraries the variant links, runs `build/build-ffmpeg.sh` with the
+  `configure` switches they need, and checks the build against its own
+  `.expect`. So a change to one variant's libraries moves that variant's
+  recipe and no other. A variant of `ffprobe` alone, as
+  `ffmpeg-servarr` is, sets no encoder, muxer or filter list; its stage
+  runs `build-ffmpeg` with `PROGRAMS=ffprobe` and `check-ffmpeg` with
+  `ffprobe` as its third argument.
 
 ## Working here
 
