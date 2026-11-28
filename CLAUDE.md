@@ -171,6 +171,16 @@ this project's one record of LLM involvement.
   actions `workflow_test.go` lists, each pinned to a full SHA with its
   version as a comment
 
+## The README
+
+`README.md` is what an app's maintainer reads, so it says what each carrier
+holds, how to copy from one, and how a tag moves. A change to a path a
+carrier holds, to a tag, or to what a build checks or leaves out changes
+the README in the same commit. Check each path it names against a built
+carrier (`docker create` the image `just build-variant` makes, then
+`docker export | tar -t`). Write for a reader whose first language may not
+be English: short sentences, exact names, no generalisations.
+
 ## Key commands
 
 - `just setup` checks divbast/ci out at the commit the workflows pin, into
@@ -194,6 +204,9 @@ this project's one record of LLM involvement.
 - `just ci` runs every gate. Run it before committing; `just lint` is
   enough for a commit that changes only documentation. The gates that call
   GitHub take a fine-grained token in `GITHUB_TOKEN`
+- `go run ./cmd/native-tools-manifest -recipe <variant>` prints a variant's
+  recipe, which `just build-variant` and `build.yml` pass as
+  `RECIPE_SHA256`
 - `go run ./cmd/native-tools-manifest -oci <archive> -arch <arch>` prints
   a carrier's manifest; `-compare A.json B.json` says what moved
 

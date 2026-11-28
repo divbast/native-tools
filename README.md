@@ -10,30 +10,115 @@ image built `FROM scratch` that holds the tool's files and the records of
 how they were built under `/records/`. An app copies a tool from a carrier
 by digest, once its CI has verified the carrier's attestation.
 
+A carrier is not a runnable image. Its tools link glibc and a few other
+libraries dynamically, so they run on the app's own base, a Docker Hardened
+Image that ships those libraries, never on scratch.
+
 ## Tags
 
-| Tag | What it is |
-|---|---|
-| `:<tag>` | one variant's carrier, for amd64 and arm64 |
-| `:<tag>-amd64`, `:<tag>-arm64` | what each publish pushes first, to make the index above from. Not for use |
-| `:<tag>-staging` | the index each publish attests and verifies before it moves `:<tag>` to it. Not for use |
+| Package and tag | What it holds | Copied by |
+|---|---|---|
+| `ghcr.io/divbast/unrar:latest` | RARLAB's `unrar`, at `/unrar`, and its licence under `/doc/unrar/` | Bazarr; SABnzbd and Calibre are planned |
+| `ghcr.io/divbast/ffmpeg:bazarr` | `ffmpeg` and `ffprobe`, side by side in `/bin`, and FFmpeg's licence under `/doc/ffmpeg/` | Bazarr |
+| `ghcr.io/divbast/mediainfo:latest` | the `mediainfo` program in `/bin`, `libmediainfo.so.0` in `/lib`, and the licences of MediaInfo, MediaInfoLib, ZenLib and the code MediaInfoLib bundles under `/doc/mediainfo/` | Bazarr |
+| `:<tag>-amd64`, `:<tag>-arm64` | what each publish pushes first, to make the index above from | no one: not for use |
+| `:<tag>-staging` | the index each publish attests and verifies before it moves `:<tag>` to it | no one: not for use |
 
-Each variant is one file, `variants/<package>-<tag>.env`.
+Each tag is the index of one variant, for amd64 and arm64, and each
+variant is one file, `variants/<package>-<tag>.env`. Lidarr, Sonarr and
+Radarr are planned to copy FFmpeg builds of their own, as further variants
+of `ffmpeg`.
+
+Each index's `org.opencontainers.image.revision` annotation is the commit
+it was built from. It can be older than main: a merge that changes
+nothing in a carrier publishes nothing, as
+[When a tag moves](#when-a-tag-moves) says.
+
+## Using a carrier
+
+An app's Containerfile copies the files it needs, naming the carrier by
+tag and digest so that Renovate can move the digest:
+
+```dockerfile
+COPY --from=ghcr.io/divbast/unrar:latest@sha256:<digest> --chmod=0755 /unrar /usr/local/bin/unrar
+COPY --from=ghcr.io/divbast/ffmpeg:bazarr@sha256:<digest> --chmod=0755 /bin/ffmpeg /bin/ffprobe /usr/local/bin/
+COPY --from=ghcr.io/divbast/mediainfo:latest@sha256:<digest> --chmod=0755 /bin/mediainfo /usr/local/bin/mediainfo
+COPY --from=ghcr.io/divbast/mediainfo:latest@sha256:<digest> /lib/ /usr/local/mediainfo/lib/
+COPY --from=ghcr.io/divbast/unrar:latest@sha256:<digest> /doc/unrar /usr/local/share/doc/unrar
+COPY --from=ghcr.io/divbast/ffmpeg:bazarr@sha256:<digest> /doc/ffmpeg /usr/local/share/doc/ffmpeg
+COPY --from=ghcr.io/divbast/mediainfo:latest@sha256:<digest> /doc/mediainfo /usr/local/share/doc/mediainfo
+```
+
+The `mediainfo` program links MediaInfoLib statically and needs nothing
+beside it. `/usr/local/mediainfo/lib/libmediainfo.so.0` is for Python's
+`ctypes`, as Bazarr's `knowit` loads it. Each carrier's licence notices
+sit under `/doc/<tool>`, and an app copies them with the binaries.
+
+The digest is the tag's index, which covers both architectures. Before the
+image builds, the app's CI runs `divbast-verify-images`
+([divbast/ci](https://github.com/divbast/ci), from v5.5.0), which checks
+that `build.yml` on this repository's main branch attested that digest. So
+neither a pull request's build nor another repository's image reaches an
+app.
+
+To verify a carrier yourself, with a gh that has `attestation verify`:
+
+```sh
+mkdir -p /tmp/empty-docker-config
+DOCKER_CONFIG=/tmp/empty-docker-config \
+gh attestation verify oci://ghcr.io/divbast/<package>@sha256:<digest> --repo divbast/native-tools --signer-workflow divbast/native-tools/.github/workflows/build.yml@refs/heads/main --source-ref refs/heads/main
+```
+
+`DOCKER_CONFIG` points gh at an empty directory: it would otherwise send
+whatever registry login Docker holds, and GHCR refuses a stale one even for
+a public image.
 
 ## What goes into a carrier
 
-Every carrier holds three records under `/records/`:
+Besides the tool's files, every carrier holds three records under
+`/records/`:
 
-- `build-info.txt`: the package, the tag, the architecture, the toolchain
-  image by digest, and the variant's recipe;
-- `needs.txt`: one line per ELF file the carrier holds, its path and then
-  each library it needs at run time;
-- `sbom.cdx.json`: the CycloneDX components the tool was built from, each
-  with its version, licence and source.
+- `build-info.txt`: one `key=value` line each for the package, the tag,
+  the architecture, the toolchain image by digest, and the variant's
+  recipe, which [When a tag moves](#when-a-tag-moves) explains;
+- `needs.txt`: one line per ELF file the carrier holds, its path in the
+  carrier and then each library it needs at run time. For `ffmpeg:bazarr`
+  on arm64: `/bin/ffmpeg libm.so.6 libz.so.1 libssl.so.3 libcrypto.so.3
+  libc.so.6 ld-linux-aarch64.so.1` on one line, and one more for
+  `/bin/ffprobe`;
+- `sbom.cdx.json`: a CycloneDX document whose `components` are what the
+  tool was built from, each with its version, its licence and its source (a
+  SHA-256 under `hashes`, or a commit under `pedigree.commits`). One
+  component is named for the package. `ffmpeg:bazarr` holds one component,
+  `unrar:latest` one, and `mediainfo:latest` one for each of mediainfo,
+  MediaInfoLib and ZenLib and one for each project's code that MediaInfoLib
+  bundles.
 
 Every ELF file in a carrier is position-independent, bound at load, has a
-read-only relocation table, and needs no library that the runtimes of the
-images using it do not ship.
+read-only relocation table, and needs no library that the runtime of an
+image using it does not ship. The runtimes checked are Bazarr's Python
+3.13, the Python 3.15 of SABnzbd and Calibre, and the ASP.NET Core runtime
+of Sonarr, Radarr and Lidarr.
+
+The licence notices the tool's licence requires sit under `/doc/<package>/`.
+The SBOM names each licence by its SPDX identifier where there is one, and
+otherwise by the name the notice itself gives.
+
+### Merging a carrier's components into an app's SBOM
+
+An app declares the SBOM of what no scanner sees in its image, and
+divbast/ci's scan reads it through the image label
+`io.github.divbast.scan.sboms`. The tools an app copies from a carrier are
+such components. The app's sbom stage copies each carrier's
+`/records/sbom.cdx.json` in, by the same digest as the files:
+
+```dockerfile
+COPY --from=ghcr.io/divbast/unrar:latest@sha256:<digest> /records/sbom.cdx.json /tmp/sbom/unrar.cdx.json
+```
+
+and appends the `components` of each file to the `components` of its own
+document. The components keep the versions, licences and sources the
+carrier gave them, so the app's SBOM never restates them.
 
 ## When a tag moves
 
@@ -42,24 +127,126 @@ its carrier moved, as its records show, for either architecture. The
 recipe in `build-info.txt` is the sha256 of what the variant's build
 reads: its own file, the Containerfile stages its build goes through (the
 shared toolchain among them), the build arguments those stages read, and
-the files they copy in. A change to one tool's stage moves only that
-tool's variants, and a comment moves none. The runtime images
-(`RUNTIME_PYTHON313`, `RUNTIME_PYTHON315`, `RUNTIME_ASPNETCORE`) are in no
-recipe: they only give `check-elf` the libraries each consumer ships, and
-nothing is built on them. So a runtime bump runs the checks again on its
-pull request and on main, and publishes nothing. A manual
-run of `build` publishes every variant at once. A tag moves only once its
-new index is attested and that attestation verified as apps verify it.
+the files they copy in. So a change moves only the variants whose build
+reads it: a change to unrar's stage moves unrar's variants and no other,
+and a comment moves none.
+
+The three runtime images (`RUNTIME_PYTHON313`, `RUNTIME_PYTHON315`,
+`RUNTIME_ASPNETCORE`) are in no recipe. They only give `check-elf` the
+libraries each consumer ships, and nothing is built on them. So a runtime
+bump runs the checks again on its pull request and on main, and publishes
+nothing. A manual run of `build` publishes every variant at once.
+
+A variant that is to publish goes through these steps, in this order:
+
+1. Both architectures are pushed, each to its own tag.
+2. The index is made from them as `:<tag>-staging`, a tag no app reads.
+3. `build.yml` attests the index's digest.
+4. The index's bytes are fetched anonymously by digest, checked against
+   that digest, and verified with `gh attestation verify` as an app's CI
+   verifies them, with three tries.
+5. A dry run of the move must show the same bytes.
+6. `:<tag>` moves to that digest.
+
+Both architectures publish together or not at all, and each variant
+publishes on its own, so a failed variant leaves the others' tags where
+they were.
+
+## What each build checks
+
+Each variant's build fails, in every pull request's build as in main's,
+unless its checks pass. The `check-elf` check above runs for every ELF
+file, and these run for each tool:
+
+- **unrar** must print RARLAB's banner, and its version in the SBOM is the
+  program's own, read from the source's `version.hpp`.
+- **FFmpeg**: the lists of demuxers, decoders, encoders, muxers, protocols,
+  filters and bitstream filters that `ffmpeg` prints must equal
+  `variants/<package>-<tag>.expect`, which holds each list as `ffmpeg`
+  prints it. On a difference, the build prints the diff. `ffmpeg` must
+  write a file named `.mka`, which needs the `matroska_audio` muxer, as
+  `ffsubsync` names its audio copy. And `ffprobe`'s `tls_verify` must
+  default to true, so that a TLS connection checks the peer's certificate.
+  `configure` also fails the build on any warning, such as a name in a list
+  that this FFmpeg no longer builds.
+- **MediaInfo**: `mediainfo --Version` must name the pinned MediaInfoLib
+  and `libmediainfo.so.0` must load through Python's `ctypes` and report
+  the same version. Both must read a WAV file the check writes, and find
+  its format and its audio track. The build also fails when a licence
+  notice it ships is missing.
+
+`just check-variant <package>-<tag>` builds a variant and so runs these. For
+MediaInfo it then runs `mediainfo` and loads the library through `ctypes`
+again, in the Python 3.13 runtime with the carrier mounted at
+`/usr/local/mediainfo`, where Bazarr's `knowit` looks for them.
+
+## What a build leaves out
+
+Each build includes what its app uses and leaves out the rest:
+
+- **unrar** is RARLAB's source as released, with no patch, built with
+  hardened compiler and linker flags.
+- **ffmpeg:bazarr** builds every FFmpeg demuxer except those that need a
+  library it does not link (AviSynth, DASH and IMF manifests, DVD-Video,
+  game music and tracker modules, VapourSynth) and RTP, RTSP, SAP and SDP,
+  which describe network sessions, not files. Its protocols are file,
+  pipe, http, https, tls, tcp and crypto. The only encoders are PCM 16-bit
+  little-endian and the SRT, SubRip, ASS and WebVTT text formats; it has
+  no devices and no scaler. Of the libraries outside glibc it links only
+  OpenSSL and zlib, from the runtime. On amd64 it is built without
+  FFmpeg's x86 assembly, because DHI's repository has no `nasm`.
+- **mediainfo:latest** is built without libcurl, so it reads local files
+  only and takes no URL, and without libmms and graphviz. Nothing is
+  loaded at run time, and its build fails if either file imports `dlopen`.
+
+## Adding a variant
+
+A variant is one file, `variants/<package>-<tag>.env`, and nothing else
+names it. `build.yml` lists the files, and its build and publish matrices
+and the stall check's slots come from that list.
+
+- The file sets `PACKAGE`, `TAG` and `TARGET`, each once, and then the
+  variant's own build arguments, one `KEY=value` a line. Blank lines and
+  lines that start with `#` are skipped. `internal/variant` refuses the
+  file otherwise:
+  - the file's name is `<PACKAGE>-<TAG>.env`;
+  - `PACKAGE` is one of `variant.Packages` in `internal/variant`
+    (`ffmpeg`, `mediainfo`, `unrar`), so a new package is a change to that
+    list;
+  - `TAG` is lower-case letters, digits and hyphens, and does not end in
+    `-amd64`, `-arm64` or `-staging`, which the publish job's own tags use;
+  - `TARGET` is a stage name that ends in `-carrier`;
+  - no `"` anywhere, no space at either end of a key or a value, and no
+    ` #` in a value, because the build would take it as part of the value;
+  - each other key is upper-case letters, digits and underscores, is set
+    once, and is an `ARG` that a stage declares without a default. A pin,
+    which is an `ARG` with a default in the Containerfile, is refused;
+  - these keys are refused too, because the build sets them or BuildKit
+    reads them without a declaration: `RECIPE_SHA256`,
+    `SOURCE_DATE_EPOCH`, the `TARGET*` and `BUILD*` platform arguments
+    (`TARGETPLATFORM`, `TARGETOS`, `TARGETARCH`, `TARGETVARIANT`,
+    `BUILDPLATFORM`, `BUILDOS`, `BUILDARCH`, `BUILDVARIANT`), any
+    `BUILDKIT_*` and any `*_PROXY`.
+- A new package adds the three stages the Containerfile's header
+  describes: the tool, `<tool>-records` and `<tool>-carrier`. The recipe
+  hashes everything those stages read, and refuses what it cannot read:
+  - a `RUN --mount` bind of the build context: `COPY` the file into a stage
+    instead;
+  - a `**` in a source;
+  - a stage named by its index or through an `ARG`;
+  - an `ARG` that names more than one name;
+  - `# escape=`;
+  - an `ADD` of a remote URL without a `--checksum=` that opens with
+    `sha256:`, `sha384:` or `sha512:` written out;
+  - a `Containerfile.dockerignore`.
+- A variant of an existing package, such as another `ffmpeg` build, needs
+  only the file, and for FFmpeg its `.expect` with the `.expect.license`
+  sidecar that REUSE needs.
 
 ## Working here
 
 `just setup` fetches divbast/ci at the commit the workflows pin and
 installs the tools in `mise.toml`. `just build-variant <package>-<tag>`
-builds one variant's carrier for this machine, and needs a `docker login
-dhi.io` first. An FFmpeg variant's build fails unless it
-lists exactly the components in `variants/<package>-<tag>.expect` and
-verifies a TLS peer by default, and a MediaInfo variant's unless its
-`mediainfo` and its `libmediainfo.so.0`, loaded through ctypes, report the
-pinned MediaInfoLib. `just check-variant <package>-<tag>` runs that build,
-and for MediaInfo runs both again in the Python 3.13 runtime. `just ci`
-runs every gate.
+builds one variant's carrier for this machine, as
+`localhost/native-tools:<package>-<tag>`, and needs a `docker login
+dhi.io` first. `just ci` runs every gate.
