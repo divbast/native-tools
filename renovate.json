@@ -31,9 +31,9 @@
     },
     {
       "customType": "regex",
-      "description": "The codec libraries the ffmpeg-lidarr stage links in statically, libmp3lame-dev, libogg-dev, libopus-dev and libvorbis-dev, each pinned name=version on a line of its own, to a Docker Hardened Images build, whose version ends +dhiN. They come from DHI's own Debian repository, the one the stage's apt reads them from, whose amd64 and arm64 indexes carry the same versions. DHI deletes a superseded build, so a pin left behind fails the build until this moves it. Only these four names are read: the Containerfile's other apt pins are not this manager's.",
+      "description": "Every package the Containerfile's stages install with apt, each pinned name=version on a line of its own, to Docker Hardened Images' own build: the toolchain's, each tool stage's headers and build tools, and the codec libraries ffmpeg-lidarr links in statically. They come from DHI's own Debian repository, the one those stages' apt reads alone, since the toolchain deletes Debian's sources, and whose amd64 and arm64 indexes carry the same versions. Most end +dhiN; a package of DHI's own may not. DHI deletes a superseded build, so a pin left behind fails the build until this moves it.",
       "managerFilePatterns": ["/^Containerfile$/"],
-      "matchStrings": [" (?<depName>lib(?:mp3lame|ogg|opus|vorbis)-dev)=(?<currentValue>[^\\s=]+\\+dhi\\d+) \\\\"],
+      "matchStrings": [" (?<depName>[a-z0-9][a-z0-9.+-]*)=(?<currentValue>[0-9][^\\s=;]*) \\\\"],
       "datasourceTemplate": "deb",
       "registryUrlTemplate": "https://dhi.io/deb/debian/main?suite=trixie&components=main&binaryArch=amd64"
     },
@@ -92,13 +92,11 @@
       "automerge": true
     },
     {
-      "description": "The codec libraries ffmpeg-lidarr links in move together, in one PR, and merge once every check passes: the stage fails on a library whose static archive is gone, on a notice whose licence it has no SPDX id for, on any difference between what it built and variants/ffmpeg-lidarr.expect, and on a library a consumer's runtime does not ship.",
+      "description": "Every DHI package the Containerfile pins moves in one PR, and merges once every check passes: each stage that installs one fails on a package DHI no longer serves, and the tools built with them on their own checks, as each variant's build runs them. A toolchain package is in every variant's recipe, so its PR, once merged, republishes every carrier.",
       "matchManagers": ["custom.regex"],
       "matchDatasources": ["deb"],
-      "matchDepNames": ["libmp3lame-dev", "libogg-dev", "libopus-dev", "libvorbis-dev"],
-      "groupName": "ffmpeg libraries",
-      "labels": ["ffmpeg"],
-      "commitMessagePrefix": "ffmpeg:",
+      "groupName": "DHI build packages",
+      "commitMessagePrefix": "build:",
       "automerge": true
     },
     {

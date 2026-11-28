@@ -93,10 +93,11 @@ FROM ${RUNTIME_ASPNETCORE} AS runtime-aspnetcore
 # The tools every build stage below uses, from DHI's own repository alone:
 # Debian's sources are deleted first, so apt takes nothing DHI does not
 # build, and fails on anything it lacks rather than falling back. Each
-# package is pinned, one name=version a line, which Renovate's manager
-# reads, to DHI's build. DHI deletes a superseded build, so a pin can fail
-# the build until Renovate's PR moves it. A tool's stage installs what it
-# alone needs the same way.
+# package is pinned to DHI's build, one name=version a line, ending in a
+# backslash, the one shape renovate.json's deb manager reads, from DHI's
+# repository: it moves every pin in this file in one PR. DHI deletes a
+# superseded build, so a pin can fail the build until that PR moves it. A
+# tool's stage installs what it alone needs the same way.
 FROM ${TOOLCHAIN_IMAGE} AS toolchain
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN rm /etc/apt/sources.list.d/debian.sources \
@@ -322,13 +323,11 @@ LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" 
 # with it. The codec libraries for MP3, Opus and Vorbis, which FFmpeg
 # cannot encode well alone, and Ogg, which Vorbis needs, link in
 # statically: the runtime ships none of them. Each is DHI's build, pinned
-# as the toolchain's packages are, one name=version a line, which
-# Renovate's deb manager reads; DHI deletes a superseded build, so a pin
-# can fail the build until Renovate's PR moves it. Each library's .so link
-# is removed, leaving its static archive for the linker. zlib stays
-# shared, from the runtime, as glibc does. For the SBOM, each package's
-# version, source package and the SHA-256 DHI's index gives its .deb, read
-# before the index is deleted.
+# as the toolchain's packages are, which Renovate moves with them. Each
+# library's .so link is removed, leaving its static archive for the
+# linker. zlib stays shared, from the runtime, as glibc does. For the
+# SBOM, each package's version, source package and the SHA-256 DHI's index
+# gives its .deb, read before the index is deleted.
 FROM ffmpeg-source AS ffmpeg-lidarr
 ARG FFMPEG_VERSION
 ARG FFMPEG_COMMIT
