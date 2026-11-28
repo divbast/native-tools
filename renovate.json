@@ -31,6 +31,14 @@
     },
     {
       "customType": "regex",
+      "description": "The codec libraries the ffmpeg-lidarr stage links in statically, libmp3lame-dev, libogg-dev, libopus-dev and libvorbis-dev, each pinned name=version on a line of its own, to a Docker Hardened Images build, whose version ends +dhiN. They come from DHI's own Debian repository, the one the stage's apt reads them from, whose amd64 and arm64 indexes carry the same versions. DHI deletes a superseded build, so a pin left behind fails the build until this moves it. Only these four names are read: the Containerfile's other apt pins are not this manager's.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": [" (?<depName>lib(?:mp3lame|ogg|opus|vorbis)-dev)=(?<currentValue>[^\\s=]+\\+dhi\\d+) \\\\"],
+      "datasourceTemplate": "deb",
+      "registryUrlTemplate": "https://dhi.io/deb/debian/main?suite=trixie&components=main&binaryArch=amd64"
+    },
+    {
+      "customType": "regex",
       "description": "ARG ZENLIB_VERSION and the ARG ZENLIB_COMMIT beneath it, captured together, from MediaArea/ZenLib's tags: its digest is the commit the tag names, which the mediainfo stage checks out and checks the tag still names. The versioning reads release tags alone, v0.4.41, so MediaArea's older tag shapes never match. The two ARGs must stay adjacent and in this order.",
       "managerFilePatterns": ["/^Containerfile$/"],
       "matchStrings": ["ARG ZENLIB_VERSION=(?<currentValue>\\S+)\\nARG ZENLIB_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
@@ -77,8 +85,18 @@
       }
     },
     {
-      "description": "FFmpeg's releases, majors among them, each merging once every check passes: the ffmpeg stage fails on a component configure cannot build, on a version other than the tag's, on any difference between what it built and variants/ffmpeg-bazarr.expect, on a TLS that does not verify the peer by default, and on a library a consumer's runtime does not ship.",
+      "description": "FFmpeg's releases, majors among them, each merging once every check passes: each ffmpeg variant's stage fails on a component configure cannot build, on a version other than the tag's, on any difference between what it built and its variants/ffmpeg-<tag>.expect, on a TLS that does not verify the peer by default, and on a library a consumer's runtime does not ship.",
       "matchDepNames": ["FFmpeg/FFmpeg"],
+      "labels": ["ffmpeg"],
+      "commitMessagePrefix": "ffmpeg:",
+      "automerge": true
+    },
+    {
+      "description": "The codec libraries ffmpeg-lidarr links in move together, in one PR, and merge once every check passes: the stage fails on a library whose static archive is gone, on a notice whose licence it has no SPDX id for, on any difference between what it built and variants/ffmpeg-lidarr.expect, and on a library a consumer's runtime does not ship.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["deb"],
+      "matchDepNames": ["libmp3lame-dev", "libogg-dev", "libopus-dev", "libvorbis-dev"],
+      "groupName": "ffmpeg libraries",
       "labels": ["ffmpeg"],
       "commitMessagePrefix": "ffmpeg:",
       "automerge": true

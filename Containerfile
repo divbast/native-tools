@@ -29,6 +29,12 @@
 #     `COPY --from=<tool> /out/ /`, `COPY --from=<tool>-records /records/
 #     /records/`, and the image's source and description labels
 #
+# A package whose variants build differently, as ffmpeg's do, gives each
+# variant the three stages, as <package>-<tag>, <package>-<tag>-records and
+# <package>-<tag>-carrier, the first of them FROM a stage the variants
+# share in place of the toolchain, such as ffmpeg-source: so what one
+# variant alone reads, its libraries among them, is in its recipe alone.
+#
 # build/containerfile_test.go holds each variant's TARGET to that shape,
 # and RECIPE_SHA256 to the -records stages. A variant's recipe is what its
 # build reads, its stage chain from TARGET back, as native-tools-manifest
@@ -181,33 +187,23 @@ COPY --from=unrar-records /records/ /records/
 LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
       org.opencontainers.image.description="RARLAB's unrar, built from source on Docker Hardened Images, for an image to copy by digest"
 
-# ffmpeg and ffprobe, built from FFmpeg's release with everything off and
-# then only what the variant's lists name, side by side in /bin, since
-# ffsubsync looks for ffprobe beside ffmpeg. TLS is OpenSSL's, and
-# inflating is zlib's, for Matroska tracks stored zlib-compressed and for
-# gzip over HTTP: the headers from DHI's libssl-dev and zlib1g-dev, pinned
-# as the toolchain's packages are, and the libraries linked shared, from
-# the runtime, which every consumer's ships and DHI patches with it;
-# check-elf holds that. FFmpeg's own libraries link in statically. The
-# demuxers are all of FFmpeg's but those of a library this build does not
-# link, and RTP, RTSP, SAP and SDP, which describe network sessions, not
-# files, and would bring the RTP and UDP protocols in.
-FROM toolchain AS ffmpeg
+# FFmpeg's source, which each ffmpeg variant's stage builds from, FROM
+# this one: a variant's stage installs the libraries its build links, and
+# then runs build/build-ffmpeg.sh, which configures FFmpeg with
+# everything off, then only what the variant's lists and the stage's own
+# switches name, and builds ffmpeg and ffprobe, side by side in /bin. So
+# a variant's libraries are in its own stage alone, and an edit to them
+# republishes only that variant. Fetched by commit, which git checks
+# against its hash, and the tag asked for separately, peeled, since
+# FFmpeg's are annotated, so a tag moved upstream fails the build. FFmpeg
+# signs its tags; this does not check the signature, since a new key
+# would be a pin a person moves, and the commit pin already fixes the
+# content. .git goes once checked, so FFmpeg's version script reads the
+# version from RELEASE.
+FROM toolchain AS ffmpeg-source
 ARG FFMPEG_VERSION
 ARG FFMPEG_COMMIT
-ARG TARGETARCH
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libssl-dev=3.5.9-1~deb13u1+dhi2 \
-        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
-    && rm -rf /var/lib/apt/lists/*
-# Fetched by commit, which git checks against its hash, and the tag asked
-# for separately, peeled, since FFmpeg's are annotated, so a tag moved
-# upstream fails the build. FFmpeg signs its tags; this does not check
-# the signature, since a new key would be a pin a person moves, and the
-# commit pin already fixes the content. .git goes once checked, so
-# FFmpeg's version script reads the version from RELEASE.
 RUN retry() { \
         for delay in 10 30 90; do "$@" && return 0; sleep "${delay}"; done; \
         "$@"; \
@@ -228,8 +224,30 @@ RUN retry() { \
     fi; \
     rm -rf /src/.git
 WORKDIR /src
-# The variant's lists, declared here, after the fetch, so that a change to
-# one reruns configure and make and never the fetch.
+
+# FFmpeg for Bazarr, variants/ffmpeg-bazarr.env, whose ffsubsync looks
+# for ffprobe beside ffmpeg, as /bin holds them. TLS is OpenSSL's, and
+# inflating is zlib's, for Matroska tracks stored zlib-compressed and for
+# gzip over HTTP: the headers from DHI's libssl-dev and zlib1g-dev, pinned
+# as the toolchain's packages are, and the libraries linked shared, from
+# the runtime, which every consumer's ships and DHI patches with it;
+# check-elf holds that. FFmpeg's own libraries link in statically. The
+# demuxers are all of FFmpeg's but those of a library this build does not
+# link, and RTP, RTSP, SAP and SDP, which describe network sessions, not
+# files, and would bring the RTP and UDP protocols in.
+FROM ffmpeg-source AS ffmpeg-bazarr
+ARG FFMPEG_VERSION
+ARG FFMPEG_COMMIT
+ARG TARGETARCH
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libssl-dev=3.5.9-1~deb13u1+dhi2 \
+        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 build/build-ffmpeg.sh /usr/local/bin/build-ffmpeg
+# The variant's lists, declared here, after the fetch and the libraries,
+# so that a change to one reruns configure and make and nothing before.
 ARG FFMPEG_ENABLE_DEMUXERS
 ARG FFMPEG_ENABLE_DECODERS
 ARG FFMPEG_ENABLE_ENCODERS
@@ -241,84 +259,18 @@ ARG FFMPEG_ENABLE_PROTOCOLS
 # Again, the same shell: hadolint reads the RUN below as POSIX sh after an
 # ARG, which BuildKit does not
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-# Everything off, nothing found by autodetection, and no devices or
-# scaler, so nothing is built but what a list names and what that needs:
-# OpenSSL and zlib alone of the libraries outside glibc. Each name goes to
-# configure as an option of its own, since configure warns of a name it
-# does not know only when nothing else in its list matches, and any
-# warning fails the build: a component a new FFmpeg renamed, dropped or
-# gated would otherwise vanish without a word. An empty list fails too,
-# as a variant that left a family out. --toolchain=hardened is FFmpeg's
-# own FORTIFY_SOURCE, stack protector, PIE and full RELRO; its
-# FORTIFY_SOURCE is level 2, which CFLAGS, read after it, raises to 3, as
-# unrar's build sets. nasm is not in
-# DHI's repository, so amd64 builds without FFmpeg's x86 assembly;
-# arm64's needs none. --enable-gpl and --enable-version3 build every
-# component the lists name. The licence configure reports is the one the
-# SBOM and the notices give, by its SPDX id and FFmpeg's COPYING file for
-# it; a licence this stage has no notice for fails the build.
-RUN case "${TARGETARCH}" in \
-        amd64) asm=--disable-x86asm ;; \
-        arm64) asm= ;; \
-        *) echo "no FFmpeg build for ${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    opts=(); \
-    enable() { \
-        local names name; \
-        if [[ -z "$2" ]]; then echo "the variant enables no $1" >&2; exit 1; fi; \
-        IFS=, read -ra names <<<"$2"; \
-        for name in "${names[@]}"; do opts+=("--enable-$1=${name}"); done; \
-    }; \
-    enable demuxer "${FFMPEG_ENABLE_DEMUXERS}"; \
-    enable decoder "${FFMPEG_ENABLE_DECODERS}"; \
-    enable encoder "${FFMPEG_ENABLE_ENCODERS}"; \
-    enable muxer "${FFMPEG_ENABLE_MUXERS}"; \
-    enable parser "${FFMPEG_ENABLE_PARSERS}"; \
-    enable bsf "${FFMPEG_ENABLE_BSFS}"; \
-    enable filter "${FFMPEG_ENABLE_FILTERS}"; \
-    enable protocol "${FFMPEG_ENABLE_PROTOCOLS}"; \
-    ./configure \
-        --disable-everything --disable-autodetect --disable-avdevice --disable-swscale \
-        --disable-programs --enable-ffmpeg --enable-ffprobe --disable-doc --disable-debug \
-        --enable-static --disable-shared --enable-openssl --enable-zlib \
-        --enable-gpl --enable-version3 \
-        "${opts[@]}" \
-        --toolchain=hardened \
-        "--extra-cflags=-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3" \
-        ${asm:+"${asm}"} \
-        | tee /tmp/configure.log; \
-    if grep -n '^WARNING' /tmp/configure.log >&2; then \
-        echo "ERROR: configure warned, above: a component it names is not built. Fix the variant's lists for this FFmpeg." >&2; \
-        exit 1; \
-    fi; \
-    case "$(sed -n 's/^License: //p' /tmp/configure.log)" in \
-        "GPL version 3 or later") printf '%s\n' GPL-3.0-or-later COPYING.GPLv3 ;; \
-        "GPL version 2 or later") printf '%s\n' GPL-2.0-or-later COPYING.GPLv2 ;; \
-        "LGPL version 3 or later") printf '%s\n' LGPL-3.0-or-later COPYING.LGPLv3 ;; \
-        "LGPL version 2.1 or later") printf '%s\n' LGPL-2.1-or-later COPYING.LGPLv2.1 ;; \
-        *) echo "configure reports a licence this stage does not ship the notices of" >&2; exit 1 ;; \
-    esac >/tmp/licence
-# make writes ffmpeg and ffprobe stripped. Beside them go FFmpeg's
-# LICENSE.md and the licence configure reported, and ffmpeg must name the
-# release it was built from.
-RUN make -j"$(nproc)" \
-    && { read -r spdx; read -r copying; } </tmp/licence \
-    && install -D -m 0755 -t /out/bin ffmpeg ffprobe \
-    && install -D -m 0644 -t /out/doc/ffmpeg LICENSE.md "${copying}" \
-    && /out/bin/ffmpeg -hide_banner -version >/tmp/version \
-    && sed -n 1p /tmp/version >/tmp/banner \
-    && grep -x "ffmpeg version ${FFMPEG_VERSION#n} Copyright (c) 2000-[0-9]* the FFmpeg developers" /tmp/banner \
-    && echo "${spdx}" >/tmp/spdx
-# What was built must be exactly the variant's .expect, its lists as ffmpeg
-# prints them, and its TLS must verify the peer by default, in every
-# build, a pull request's among them: check-ffmpeg prints the diff to read,
-# and any difference fails the build. TAG names the variant's .expect, and
-# is declared here, after the build, so that it is in no build step's
-# cache key.
-ARG TAG
+# No scaler, since nothing Bazarr runs scales video; OpenSSL and zlib alone
+# of the libraries outside glibc; and --enable-gpl and --enable-version3,
+# which build every component the lists name.
+RUN build-ffmpeg --disable-swscale --enable-openssl --enable-zlib --enable-gpl --enable-version3
+# What was built must be exactly variants/ffmpeg-bazarr.expect, its lists
+# as ffmpeg prints them; its TLS must verify the peer by default; and
+# ffmpeg must write a .mka, as ffsubsync's audio copy names its output.
+# In every build, a pull request's among them: check-ffmpeg prints the
+# diff to read, and any difference fails the build.
 COPY --chmod=0755 build/check-ffmpeg.sh /usr/local/bin/check-ffmpeg
-COPY variants/ffmpeg-*.expect /tmp/expect/
-RUN check-ffmpeg /out/bin "/tmp/expect/ffmpeg-${TAG}.expect"
+COPY variants/ffmpeg-bazarr.expect /tmp/ffmpeg.expect
+RUN check-ffmpeg /out/bin /tmp/ffmpeg.expect mka
 # The whole stage is the point: check-elf and the runtime trees it reads
 # sit at fixed paths in it, which the header above spells out
 # hadolint ignore=DL3067
@@ -351,7 +303,7 @@ json.dump({
 print()
 EOF
 
-FROM ffmpeg AS ffmpeg-records
+FROM ffmpeg-bazarr AS ffmpeg-bazarr-records
 ARG PACKAGE
 ARG TAG
 ARG TARGETARCH
@@ -360,11 +312,179 @@ ARG RECIPE_SHA256
 COPY --chmod=0755 build/records.sh /tmp/records.sh
 RUN /tmp/records.sh
 
-FROM scratch AS ffmpeg-carrier
-COPY --from=ffmpeg /out/ /
-COPY --from=ffmpeg-records /records/ /records/
+FROM scratch AS ffmpeg-bazarr-carrier
+COPY --from=ffmpeg-bazarr /out/ /
+COPY --from=ffmpeg-bazarr-records /records/ /records/
 LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
       org.opencontainers.image.description="FFmpeg's ffmpeg and ffprobe for Bazarr, built from source on Docker Hardened Images, for an image to copy by digest"
+
+# FFmpeg for Lidarr, variants/ffmpeg-lidarr.env, whose plugins transcode
+# with it. The codec libraries for MP3, Opus and Vorbis, which FFmpeg
+# cannot encode well alone, and Ogg, which Vorbis needs, link in
+# statically: the runtime ships none of them. Each is DHI's build, pinned
+# as the toolchain's packages are, one name=version a line, which
+# Renovate's deb manager reads; DHI deletes a superseded build, so a pin
+# can fail the build until Renovate's PR moves it. Each library's .so link
+# is removed, leaving its static archive for the linker. zlib stays
+# shared, from the runtime, as glibc does. For the SBOM, each package's
+# version, source package and the SHA-256 DHI's index gives its .deb, read
+# before the index is deleted.
+FROM ffmpeg-source AS ffmpeg-lidarr
+ARG FFMPEG_VERSION
+ARG FFMPEG_COMMIT
+ARG TARGETARCH
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# One command a line, not joined by &&: bash ignores -e in a loop that is
+# part of an && list, and a failed check in one would pass unseen.
+RUN apt-get update; \
+    apt-get install -y --no-install-recommends \
+        libmp3lame-dev=3.100-6+deb13u0+dhi0 \
+        libogg-dev=1.3.5-3+deb13u0+dhi0 \
+        libopus-dev=1.5.2-2+deb13u0+dhi0 \
+        libvorbis-dev=1.3.7-3+deb13u0+dhi0 \
+        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+        ; \
+    for package in libmp3lame-dev libogg-dev libopus-dev libvorbis-dev; do \
+        dpkg-query -W -f '${Version} ${source:Package}\n' "${package}" >/tmp/package; \
+        read -r version source </tmp/package; \
+        apt-cache show --no-all-versions "${package}=${version}" >/tmp/package; \
+        sha256=$(sed -n 's/^SHA256: //p' /tmp/package); \
+        [[ "${sha256}" =~ ^[0-9a-f]{64}$ ]]; \
+        echo "${package} ${version} ${source} ${sha256}" >>/tmp/codecs; \
+    done; \
+    rm -rf /var/lib/apt/lists/* /tmp/package; \
+    lib=/usr/lib/$(gcc -dumpmachine); \
+    for name in mp3lame ogg opus vorbis vorbisenc; do \
+        test -f "${lib}/lib${name}.a"; \
+        rm "${lib}/lib${name}.so"; \
+    done
+COPY --chmod=0755 build/build-ffmpeg.sh /usr/local/bin/build-ffmpeg
+# The variant's lists, declared here, after the fetch and the libraries,
+# so that a change to one reruns configure and make and nothing before.
+ARG FFMPEG_ENABLE_DEMUXERS
+ARG FFMPEG_ENABLE_DECODERS
+ARG FFMPEG_ENABLE_ENCODERS
+ARG FFMPEG_ENABLE_MUXERS
+ARG FFMPEG_ENABLE_PARSERS
+ARG FFMPEG_ENABLE_BSFS
+ARG FFMPEG_ENABLE_FILTERS
+ARG FFMPEG_ENABLE_PROTOCOLS
+# Again, the same shell: hadolint reads the RUN below as POSIX sh after an
+# ARG, which BuildKit does not
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# No network, so no protocol but the lists' file and pipe; the codec
+# libraries above, which pkg-config is asked for statically; and zlib.
+# Without --enable-gpl, so the build is LGPL-2.1-or-later.
+RUN build-ffmpeg --disable-network --pkg-config-flags=--static \
+        --enable-zlib --enable-libmp3lame --enable-libopus --enable-libvorbis
+# What was built must be exactly variants/ffmpeg-lidarr.expect, its lists
+# as ffmpeg prints them, in every build, a pull request's among them:
+# check-ffmpeg prints the diff to read, and any difference fails the
+# build. It builds no TLS, and Lidarr's plugins write no .mka.
+COPY --chmod=0755 build/check-ffmpeg.sh /usr/local/bin/check-ffmpeg
+COPY variants/ffmpeg-lidarr.expect /tmp/ffmpeg.expect
+RUN check-ffmpeg /out/bin /tmp/ffmpeg.expect
+# The whole stage is the point: check-elf and the runtime trees it reads
+# sit at fixed paths in it, which the header above spells out
+# hadolint ignore=DL3067
+COPY --from=check-elf / /
+RUN install -d /records \
+    && check-elf /out/bin/ffmpeg /bin/ffmpeg >>/records/needs.txt \
+    && check-elf /out/bin/ffprobe /bin/ffprobe >>/records/needs.txt
+# The components: ffmpeg, at the release FFMPEG_VERSION names, by FFmpeg's
+# CPE, with the commit it was built from and the licence configure
+# reported; and each codec library's DHI package, by the package URL of
+# that build, at the version dpkg reports, with the SHA-256 of its .deb.
+# Each library's notice is the copyright file of its DHI package, as
+# Debian writes it, shipped under /doc/<library>/; its licence is the one
+# that file gives for all its files, Files: *, by its SPDX id. A
+# licence this stage has no SPDX id for fails the build, as does a
+# library whose notices give two.
+RUN read -r spdx </tmp/spdx \
+    && python3 - "${FFMPEG_VERSION#n}" "${FFMPEG_COMMIT}" "${spdx}" "${TARGETARCH}" >/records/sbom.cdx.json <<'EOF'
+import json, os, shutil, sys, urllib.parse
+version, commit, spdx, arch = sys.argv[1:]
+
+
+def fail(message):
+    sys.exit(f"ERROR: {message}")
+
+
+# Debian's licence names, as its copyright files give them, by SPDX id.
+SPDX = {"LGPL-2+": "LGPL-2.0-or-later", "BSD-3-clause": "BSD-3-Clause", "BSD-3-Clause": "BSD-3-Clause"}
+# Each library's DHI package, the directory its notices ship in, and the
+# packages whose copyright files are its notices.
+codecs = {
+    "libmp3lame-dev": ("mp3lame", ["libmp3lame0"]),
+    "libogg-dev": ("ogg", ["libogg0"]),
+    "libopus-dev": ("opus", ["libopus0"]),
+    "libvorbis-dev": ("vorbis", ["libvorbis0a", "libvorbisenc2"]),
+}
+
+
+def licence(path):
+    """The License: of the Files: * paragraph of a Debian copyright file."""
+    with open(path, encoding="utf-8") as f:
+        for paragraph in f.read().split("\n\n"):
+            fields = dict(line.split(": ", 1) for line in paragraph.splitlines() if ": " in line and not line.startswith(" "))
+            if fields.get("Files") == "*":
+                return fields.get("License", "").split("\n")[0].strip()
+    fail(f"{path} has no Files: * paragraph, whose licence the SBOM gives")
+
+
+components = [{
+    "type": "application",
+    "name": "ffmpeg",
+    "version": version,
+    "cpe": f"cpe:2.3:a:ffmpeg:ffmpeg:{version}:*:*:*:*:*:*:*",
+    "licenses": [{"expression": spdx}],
+    "pedigree": {"commits": [{"uid": commit, "url": f"https://github.com/FFmpeg/FFmpeg/commit/{commit}"}]},
+}]
+with open("/tmp/codecs", encoding="utf-8") as f:
+    installed = {line.split()[0]: line.split()[1:] for line in f if line.strip()}
+if sorted(installed) != sorted(codecs):
+    fail(f"the stage recorded the packages {sorted(installed)}, not {sorted(codecs)}")
+for package, (directory, notices) in codecs.items():
+    pkg_version, source, sha256 = installed[package]
+    found = set()
+    for notice in notices:
+        path = f"/usr/share/doc/{notice}/copyright"
+        name = licence(path)
+        if name not in SPDX:
+            fail(f"{path} gives the licence {name!r}, which this stage has no SPDX id for")
+        found.add(SPDX[name])
+        os.makedirs(f"/out/doc/{directory}", exist_ok=True)
+        shutil.copyfile(path, f"/out/doc/{directory}/{notice}.copyright")
+    if len(found) != 1:
+        fail(f"{package}'s notices give the licences {sorted(found)}, not one")
+    quoted = urllib.parse.quote(pkg_version, safe="")
+    components.append({
+        "type": "library",
+        "name": package,
+        "version": pkg_version,
+        "purl": f"pkg:deb/dhi/{package}@{quoted}?arch={arch}&distro=dhi-13&upstream={source}",
+        "description": f"DHI's {package}, linked into ffmpeg and ffprobe statically",
+        "licenses": [{"expression": found.pop()}],
+        "hashes": [{"alg": "SHA-256", "content": sha256}],
+    })
+json.dump({"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "components": components}, sys.stdout, indent=2)
+print()
+EOF
+
+FROM ffmpeg-lidarr AS ffmpeg-lidarr-records
+ARG PACKAGE
+ARG TAG
+ARG TARGETARCH
+ARG TOOLCHAIN_IMAGE
+ARG RECIPE_SHA256
+COPY --chmod=0755 build/records.sh /tmp/records.sh
+RUN /tmp/records.sh
+
+FROM scratch AS ffmpeg-lidarr-carrier
+COPY --from=ffmpeg-lidarr /out/ /
+COPY --from=ffmpeg-lidarr-records /records/ /records/
+LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
+      org.opencontainers.image.description="FFmpeg's ffmpeg and ffprobe for Lidarr, with LAME, Opus and Vorbis linked in, built from source on Docker Hardened Images, for an image to copy by digest"
 
 # mediainfo and libmediainfo.so.0, built from MediaArea's releases: ZenLib,
 # the classes MediaInfoLib is written on, then MediaInfoLib, then the
