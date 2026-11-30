@@ -4,10 +4,12 @@
 package build
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -312,6 +314,135 @@ func TestFFmpegStagesDeclareEveryList(t *testing.T) {
 			t.Parallel()
 			if len(ffmpegListProblems(mutant)) == 0 {
 				t.Error("passes a stage with " + name)
+			}
+		})
+	}
+}
+
+// libvipsDep is one source libvips' dependencies are built from: its
+// GitHub repository, and the stage that fetches it.
+type libvipsDep struct{ repo, stage string }
+
+// libvipsDeps are the sources libvips' dependencies are built from, each
+// by the pin pair <NAME>_VERSION and <NAME>_COMMIT: the libraries the
+// libvips-deps stage builds, and CMake, which the cmake stage builds for
+// libheif's build. dav1d is not among them: the libvips-deps stage copies
+// it in from the dav1d stage, which builds it from its own pins.
+var libvipsDeps = map[string]libvipsDep{
+	"LIBEXIF":    {"libexif/libexif", "libvips-deps"},
+	"CGIF":       {"dloebl/cgif", "libvips-deps"},
+	"IMAGEQUANT": {"lovell/libimagequant", "libvips-deps"},
+	"LIBHEIF":    {"strukturag/libheif", "libvips-deps"},
+	"CMAKE":      {"Kitware/CMake", "cmake"},
+}
+
+// customManager is what libvipsDepsProblems reads of a custom manager of
+// renovate.json.
+type customManager struct {
+	MatchStrings    []string `json:"matchStrings"`
+	DepNameTemplate string   `json:"depNameTemplate"`
+	Datasource      string   `json:"datasourceTemplate"`
+}
+
+// libvipsDepsProblems reports each source of libvipsDeps whose pins are
+// not adjacent, a tag then the commit it names; whose stage, FROM
+// toolchain, does not declare both and fetch through fetch-commit from its
+// repository, by that commit and that tag; or whose pins no custom manager
+// of renovate.json reads, as one pair from that repository's tags. And it
+// reports a libvips-deps stage that does not copy dav1d in from the dav1d
+// stage, or CMake from the cmake stage.
+func libvipsDepsProblems(containerfile, renovate string) []string {
+	var problems []string
+	var config struct {
+		CustomManagers []customManager `json:"customManagers"`
+	}
+	if err := json.Unmarshal([]byte(renovate), &config); err != nil {
+		return []string{fmt.Sprintf("renovate.json does not parse: %v", err)}
+	}
+	all := stages(containerfile)
+	find := func(name string) (stage, bool) {
+		at := slices.IndexFunc(all, func(s stage) bool { return s.name == name && s.from == "toolchain" })
+		if at < 0 {
+			return stage{}, false
+		}
+		return all[at], true
+	}
+	deps, ok := find("libvips-deps")
+	if !ok {
+		return []string{"the Containerfile has no stage FROM toolchain AS libvips-deps"}
+	}
+	for _, copied := range []string{"COPY --from=dav1d /opt/dav1d ", "COPY --from=cmake /opt/cmake "} {
+		if !slices.ContainsFunc(deps.lines, func(line string) bool { return strings.HasPrefix(line, copied) }) {
+			problems = append(problems, fmt.Sprintf("the libvips-deps stage has no %s<dest>", copied))
+		}
+	}
+	pair := regexp.MustCompile(`(?m)^ARG ([A-Z0-9]+)_VERSION=(\S+)\nARG ([A-Z0-9]+)_COMMIT=([0-9a-f]{40})$`)
+	pinned := map[string]bool{}
+	for _, m := range pair.FindAllStringSubmatch(containerfile, -1) {
+		if m[1] == m[3] {
+			pinned[m[1]] = true
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(libvipsDeps)) {
+		repo := libvipsDeps[name].repo
+		version, commit := name+"_VERSION", name+"_COMMIT"
+		if !pinned[name] {
+			problems = append(problems, fmt.Sprintf("the Containerfile has no ARG %s=<tag> with ARG %s=<commit> on the line beneath it", version, commit))
+		}
+		s, ok := find(libvipsDeps[name].stage)
+		switch {
+		case !ok:
+			problems = append(problems, "the Containerfile has no stage FROM toolchain AS "+libvipsDeps[name].stage)
+		case !slices.Contains(s.lines, "ARG "+version) || !slices.Contains(s.lines, "ARG "+commit):
+			problems = append(problems, fmt.Sprintf("the %s stage does not declare ARG %s and ARG %s", s.name, version, commit))
+		}
+		fetch := fmt.Sprintf(`fetch-commit https://github.com/%s.git "${%s}" "${%s}" `, repo, commit, version)
+		if !strings.Contains(strings.Join(s.lines, "\n"), fetch) {
+			problems = append(problems, fmt.Sprintf("the %s stage does not run %s<dest>", libvipsDeps[name].stage, fetch))
+		}
+		want := fmt.Sprintf(`ARG %s=(?<currentValue>\S+)\nARG %s=(?<currentDigest>[0-9a-f]{40})`, version, commit)
+		if !slices.ContainsFunc(config.CustomManagers, func(m customManager) bool {
+			return slices.Equal(m.MatchStrings, []string{want}) && m.DepNameTemplate == repo && m.Datasource == "github-tags"
+		}) {
+			problems = append(problems, fmt.Sprintf("renovate.json has no custom manager matching %q from %s's github-tags", want, repo))
+		}
+	}
+	return problems
+}
+
+// TestLibvipsDepsPinned checks libvipsDepsProblems against the
+// Containerfile and renovate.json, and against each written in a way it
+// refuses.
+func TestLibvipsDepsPinned(t *testing.T) {
+	t.Parallel()
+	containerfile, renovate := read(t, "../Containerfile"), read(t, "../renovate.json")
+	for _, problem := range libvipsDepsProblems(containerfile, renovate) {
+		t.Error(problem)
+	}
+	for name, mutant := range map[string][2]string{
+		"pins apart": {
+			regexp.MustCompile(`(ARG CGIF_VERSION=\S+\n)`).ReplaceAllString(containerfile, "${1}ARG CGIF_NOTE=x\n"), renovate,
+		},
+		"a fetch by another tag": {
+			strings.Replace(containerfile, `"${LIBHEIF_COMMIT}" "${LIBHEIF_VERSION}"`, `"${LIBHEIF_COMMIT}" "v1.0.0"`, 1), renovate,
+		},
+		"no dav1d": {
+			strings.Replace(containerfile, "COPY --from=dav1d /opt/dav1d /opt/libvips-deps", "", 1), renovate,
+		},
+		"no manager": {
+			containerfile, strings.Replace(renovate, `"lovell/libimagequant"`, `"ImageOptim/libimagequant"`, 1),
+		},
+		"no cmake copied in": {
+			strings.Replace(containerfile, "COPY --from=cmake /opt/cmake /opt/cmake", "", 1), renovate,
+		},
+		"cmake fetched elsewhere": {
+			strings.Replace(containerfile, "FROM toolchain AS cmake", "FROM toolchain AS cmake-build", 1), renovate,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if len(libvipsDepsProblems(mutant[0], mutant[1])) == 0 {
+				t.Error("passes " + name)
 			}
 		})
 	}

@@ -102,17 +102,26 @@ ARG OPENUR_VERSION=v9.1.0.534
 ARG OPENUR_COMMIT=1c1daed5370c87bf1819192fdba765c5c788e8cc
 ARG OPENUR_DTS_ES_SHA256=82942925d31e553c0640849db50be189d4c0e1ecbe2d0d173d44b7da0bb0aabf
 ARG OPENUR_CODEC_TAG_SHA256=2cc3bcc8e5dfe6da24eecb6b31e6dd2e68e02714e77fcecd46d07824a133545f
-# meson and ninja, the build tools dav1d's build needs, which DHI's
-# repository has no package of: each a release tag and the commit it
-# names. They build nothing a carrier holds but dav1d, and only the dav1d
-# stage copies them in. Renovate moves each pair in one PR, from each
-# project's release tags, and its regexes need each pair adjacent and in
-# this order. Their stages fetch each commit and check its tag still names
-# it.
+# meson and ninja, the build tools dav1d's, cgif's and libimagequant's
+# builds need, which DHI's repository has no package of: each a release
+# tag and the commit it names. They build nothing a carrier holds but
+# those libraries, and only the dav1d and libvips-deps stages copy them
+# in. Renovate moves each pair in one PR, from each project's release
+# tags, and its regexes need each pair adjacent and in this order. Their
+# stages fetch each commit and check its tag still names it.
 ARG MESON_VERSION=1.12.1
 ARG MESON_COMMIT=70598bb7825f0f804fb31ec2795de5e79e7692a0
 ARG NINJA_VERSION=v1.13.2
 ARG NINJA_COMMIT=3441b633c2fe2c494e958780ba0f4227b1327634
+# CMake, the build system libheif's build is written for: DHI's repository
+# has a cmake package, but not the jsoncpp library it needs. A release tag
+# and the commit it names. It builds nothing a carrier holds but libheif,
+# and only the libvips-deps stage copies it in. Renovate moves the pair in
+# one PR, from CMake's release tags, and its regex needs the two adjacent
+# and in this order. Its stage fetches the commit and checks the tag still
+# names it.
+ARG CMAKE_VERSION=v4.5.1
+ARG CMAKE_COMMIT=2803b0fd98c2b0e000d36ef834cf5c2d4992e653
 # MediaInfo's sources: ZenLib, MediaInfoLib and the MediaInfo command line,
 # each a release tag and the commit it names. Renovate moves the three in
 # one PR, from each repository's release tags, and its regexes need each
@@ -124,6 +133,22 @@ ARG MEDIAINFOLIB_VERSION=v26.10
 ARG MEDIAINFOLIB_COMMIT=153ad67a62172534b401e9d9a5752dc759fff77b
 ARG MEDIAINFO_VERSION=v26.10
 ARG MEDIAINFO_COMMIT=f057dd3649bc8692a83863b67770e22c9b9dd81a
+# The libraries libvips links that DHI's repository has no package of:
+# libexif, cgif, lovell's libimagequant and libheif, each a release tag and
+# the commit it names. libimagequant's tag is annotated, so its commit is
+# the one the tag peels to. dav1d, which libheif decodes AV1 with, is
+# DAV1D_VERSION's above. Renovate moves each pair in one PR, from each
+# repository's release tags, and its regexes need each pair adjacent and
+# in this order. The libvips-deps stage fetches each commit and checks its
+# tag still names it.
+ARG LIBEXIF_VERSION=v0.6.26
+ARG LIBEXIF_COMMIT=b2edc5a8adf4d1b79ce9413a9c9d8f3ab871c082
+ARG CGIF_VERSION=v0.5.4
+ARG CGIF_COMMIT=2dfb49c22fbe3894e46731f7e3b6ffa84311e44e
+ARG IMAGEQUANT_VERSION=v2.4.1
+ARG IMAGEQUANT_COMMIT=9c6eca0f62c9fe63650c1f15e527bc94b280f4d2
+ARG LIBHEIF_VERSION=v1.23.7
+ARG LIBHEIF_COMMIT=12a259a5882dd99d45ec5fc77e296a3b620d1e2e
 
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_PYTHON315} AS runtime-python315
@@ -515,8 +540,8 @@ LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" 
 # tree with the toolchain's python3, as meson.py lets it, so nothing is
 # installed. Fetched by commit, which git checks against its hash, and its
 # tag asked for separately, peeled, so a tag moved upstream fails the
-# build; and meson must report the tag's release. Only the dav1d stage
-# copies it in.
+# build; and meson must report the tag's release. Only the dav1d and
+# libvips-deps stages copy it in.
 FROM toolchain AS meson
 ARG MESON_VERSION
 ARG MESON_COMMIT
@@ -533,7 +558,7 @@ RUN fetch-commit https://github.com/mesonbuild/meson.git "${MESON_COMMIT}" "${ME
 # configure.py with the toolchain's g++ alone, with a stack protector,
 # FORTIFY_SOURCE, PIE and full RELRO, which configure.py takes from
 # CXXFLAGS and LDFLAGS. Fetched as meson is, and ninja must report the
-# tag's release. Only the dav1d stage copies it in.
+# tag's release. Only the dav1d and libvips-deps stages copy it in.
 FROM toolchain AS ninja
 ARG NINJA_VERSION
 ARG NINJA_COMMIT
@@ -1030,3 +1055,187 @@ COPY --from=mediainfo /out/ /
 COPY --from=mediainfo-records /records/ /records/
 LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
       org.opencontainers.image.description="MediaArea's mediainfo and libmediainfo.so.0, built from source on Docker Hardened Images, for an image to copy by digest"
+
+# CMake, which libheif's build needs, bootstrapped from source by its own
+# bootstrap script with the toolchain's g++ and make alone: with the
+# copies of jsoncpp, libuv, librhash, curl and the rest that CMake's source
+# holds, not the system's, and no OpenSSL; with a stack protector,
+# FORTIFY_SOURCE, PIE and full RELRO; and with no network. Fetched as
+# meson is, and cmake must report the tag's release. Only the libvips-deps
+# stage copies it in.
+FROM toolchain AS cmake
+ARG CMAKE_VERSION
+ARG CMAKE_COMMIT
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://github.com/Kitware/CMake.git "${CMAKE_COMMIT}" "${CMAKE_VERSION}" /src/cmake
+WORKDIR /src/cmake
+RUN --network=none CFLAGS="-O2 -fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fPIE" \
+        CXXFLAGS="-O2 -fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fPIE" \
+        LDFLAGS="-pie -Wl,-z,relro,-z,now" \
+        ./bootstrap --prefix=/opt/cmake --parallel="$(nproc)" --no-system-libs \
+        -- -DCMAKE_USE_OPENSSL=OFF -DBUILD_TESTING=OFF -DBUILD_CursesDialog=OFF -DBUILD_QtDialog=OFF \
+    && make -j"$(nproc)" \
+    && make install \
+    && reported=$(/opt/cmake/bin/cmake --version | sed -n '1s/^cmake version //p') \
+    && if [[ "${reported}" != "${CMAKE_VERSION#v}" ]]; then \
+        echo "cmake reports ${reported}, not ${CMAKE_VERSION#v}" >&2; \
+        exit 1; \
+    fi
+
+# The libraries libvips links that DHI's repository has no package of,
+# built from source into /opt/libvips-deps, for the libvips stage to link
+# into libvips: libexif, for EXIF metadata; cgif, libvips' GIF encoder;
+# lovell's libimagequant, which reduces an image to a palette for PNG and
+# GIF; and libheif, which reads HEIF and AVIF, AV1 decoded by dav1d, from
+# the dav1d stage. Each a static library alone, of position-independent
+# code, so that libvips' shared objects can link it in, with a stack
+# protector and FORTIFY_SOURCE. libexif builds with autotools, from DHI's
+# autoconf, automake, libtool and autopoint, which its gettext macros
+# need, pinned as the toolchain's packages are; cgif and libimagequant
+# with meson and ninja, and libheif with CMake, from the stages above.
+# None of them is shipped.
+FROM toolchain AS libvips-deps
+ARG LIBEXIF_VERSION
+ARG LIBEXIF_COMMIT
+ARG CGIF_VERSION
+ARG CGIF_COMMIT
+ARG IMAGEQUANT_VERSION
+ARG IMAGEQUANT_COMMIT
+ARG LIBHEIF_VERSION
+ARG LIBHEIF_COMMIT
+ARG DAV1D_VERSION
+ARG DAV1D_COMMIT
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        autoconf=2.72-3.1+deb13u0+dhi1 \
+        automake=1:1.17-4+deb13u0+dhi0 \
+        autopoint=0.23.1-2+deb13u0+dhi2 \
+        libtool=2.5.4-4+deb13u0+dhi1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=meson /opt/meson /opt/meson
+COPY --from=ninja /opt/ninja/ninja /usr/local/bin/ninja
+COPY --from=cmake /opt/cmake /opt/cmake
+# Each fetched by fetch-commit: by commit, which git checks against its
+# hash, and its tag asked for separately, peeled, so a tag moved upstream
+# fails the build. .git goes once checked.
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://github.com/libexif/libexif.git "${LIBEXIF_COMMIT}" "${LIBEXIF_VERSION}" /src/libexif; \
+    fetch-commit https://github.com/dloebl/cgif.git "${CGIF_COMMIT}" "${CGIF_VERSION}" /src/cgif; \
+    fetch-commit https://github.com/lovell/libimagequant.git "${IMAGEQUANT_COMMIT}" "${IMAGEQUANT_VERSION}" /src/libimagequant; \
+    fetch-commit https://github.com/strukturag/libheif.git "${LIBHEIF_COMMIT}" "${LIBHEIF_VERSION}" /src/libheif
+# dav1d's static library, headers and notice, from the dav1d stage, whose
+# pkg-config file then names /opt/libvips-deps as its prefix.
+COPY --from=dav1d /opt/dav1d /opt/libvips-deps
+RUN sed -i 's|^prefix=/opt/dav1d$|prefix=/opt/libvips-deps|' /opt/libvips-deps/lib/pkgconfig/dav1d.pc; \
+    grep -Fqx 'prefix=/opt/libvips-deps' /opt/libvips-deps/lib/pkgconfig/dav1d.pc
+# Every build step runs with no network, so nothing is fetched behind the
+# pins. Each build reads these flags, and pkg-config looks only in
+# /opt/libvips-deps.
+ENV CFLAGS="-O2 -fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3" \
+    CXXFLAGS="-O2 -fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3" \
+    PKG_CONFIG_LIBDIR=/opt/libvips-deps/lib/pkgconfig
+# libexif, without its translations, so it needs no libintl, and without
+# libtool's .la file, which nothing reads.
+WORKDIR /src/libexif
+RUN --network=none autoreconf -fi \
+    && ./configure --prefix=/opt/libvips-deps --libdir=/opt/libvips-deps/lib \
+        --enable-static --disable-shared --with-pic --disable-nls \
+    && make -j"$(nproc)" -C libexif \
+    && make -C libexif install \
+    && make install-pkgconfigDATA \
+    && rm /opt/libvips-deps/lib/libexif.la
+# cgif and libimagequant, without cgif's examples and tests. Again, the
+# same shell: hadolint reads the RUN below as POSIX sh after the ENV above,
+# which BuildKit does not
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+WORKDIR /src
+RUN --network=none for name in cgif libimagequant; do \
+        options=(); \
+        if [[ "${name}" == cgif ]]; then options=(-Dexamples=false -Dtests=false); fi; \
+        python3 /opt/meson/meson.py setup "/tmp/${name}" "/src/${name}" \
+            --prefix=/opt/libvips-deps --libdir=lib --buildtype=release \
+            --default-library=static -Db_staticpic=true --wrap-mode=nodownload "${options[@]}"; \
+        python3 /opt/meson/meson.py compile -C "/tmp/${name}"; \
+        python3 /opt/meson/meson.py install -C "/tmp/${name}"; \
+    done
+# libheif, static, with dav1d built in as its only codec, no plugin
+# loading, and no encoder, example, tool, test, documentation or
+# thumbnailer. CMake's summary of what it builds must be exactly AVIF
+# decoding alone, or the build fails.
+RUN --network=none /opt/cmake/bin/cmake -S /src/libheif -B /tmp/libheif \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/libvips-deps -DCMAKE_INSTALL_LIBDIR=lib \
+        -DBUILD_SHARED_LIBS=OFF -DENABLE_PLUGIN_LOADING=OFF \
+        -DWITH_DAV1D=ON -DWITH_DAV1D_PLUGIN=OFF \
+        -DWITH_LIBDE265=OFF -DWITH_X265=OFF -DWITH_KVAZAAR=OFF -DWITH_UVG266=OFF \
+        -DWITH_VVDEC=OFF -DWITH_VVENC=OFF -DWITH_X264=OFF -DWITH_OpenH264_DECODER=OFF \
+        -DWITH_AOM_DECODER=OFF -DWITH_AOM_ENCODER=OFF -DWITH_SvtEnc=OFF -DWITH_RAV1E=OFF \
+        -DWITH_JPEG_DECODER=OFF -DWITH_JPEG_ENCODER=OFF \
+        -DWITH_OpenJPEG_DECODER=OFF -DWITH_OpenJPEG_ENCODER=OFF \
+        -DWITH_FFMPEG_DECODER=OFF -DWITH_OPENJPH_ENCODER=OFF \
+        -DWITH_UNCOMPRESSED_CODEC=OFF -DWITH_WEBCODECS=OFF -DWITH_HEADER_COMPRESSION=OFF \
+        -DWITH_LIBSHARPYUV=OFF -DWITH_EXAMPLES=OFF -DWITH_EXAMPLE_HEIF_THUMB=OFF \
+        -DWITH_EXAMPLE_HEIF_VIEW=OFF -DWITH_GDK_PIXBUF=OFF -DBUILD_TESTING=OFF \
+        -DBUILD_DEVELOPMENT_TOOLS=OFF -DBUILD_DOCUMENTATION=OFF -DWITH_FUZZERS=OFF \
+        2>&1 | tee /tmp/libheif.log \
+    && printf '%-12s    %-3s        %-3s\n' AVC NO NO AVIF YES NO HEIC NO NO JPEG NO NO JPEG2000 NO NO \
+        JPEG2000-HT NO NO Uncompressed NO NO VVC NO NO >/tmp/formats \
+    && sed -n '/^=== Supported formats ===$/,/^$/p' /tmp/libheif.log | sed '1,2d;$d' | diff -u /tmp/formats - \
+    && /opt/cmake/bin/cmake --build /tmp/libheif -j"$(nproc)" \
+    && /opt/cmake/bin/cmake --install /tmp/libheif
+# What /opt/libvips-deps holds must be each library's static archive and
+# pkg-config file, at the release its tag names, and no shared library.
+# Each archive must link whole into a shared object with no text
+# relocations, as libvips' shared objects link it: code that is not
+# position-independent fails that link on amd64, and on arm64 wherever it
+# needs a relocation the loader cannot apply. And at least one object of
+# each must call the stack protector's check and one a FORTIFY_SOURCE
+# check, so the flags reached its build. libheif must call dav1d_open, decode with dav1d
+# alone, register no encoder but its own for mask images, which needs no
+# codec, and load nothing at run time. Last, each library's notice goes
+# to /opt/libvips-deps/share/doc/<name>/, as dav1d's already is, and
+# /tmp/libvips-deps.txt lists each, its release, its commit and that
+# notice, for the libvips stage's SBOM. One command a line, not joined by
+# &&: bash ignores -e in a loop that is part of an && list.
+RUN if find /opt/libvips-deps -name '*.so*' | grep . >&2; then \
+        echo "a shared library, above, is under /opt/libvips-deps: each must be a static archive alone" >&2; \
+        exit 1; \
+    fi; \
+    for library in \
+        "libexif libexif.a libexif ${LIBEXIF_VERSION} ${LIBEXIF_COMMIT} COPYING" \
+        "cgif libcgif.a cgif ${CGIF_VERSION} ${CGIF_COMMIT} LICENSE" \
+        "libimagequant libimagequant.a imagequant ${IMAGEQUANT_VERSION} ${IMAGEQUANT_COMMIT} COPYRIGHT" \
+        "libheif libheif.a libheif ${LIBHEIF_VERSION} ${LIBHEIF_COMMIT} COPYING" \
+        "dav1d libdav1d.a dav1d ${DAV1D_VERSION} ${DAV1D_COMMIT} COPYING"; do \
+        read -r name archive pc version commit notice <<<"${library}"; \
+        test -f "/opt/libvips-deps/lib/${archive}"; \
+        reported=$(pkg-config --modversion "${pc}"); \
+        if [[ "${reported}" != "${version#v}" ]]; then \
+            echo "${pc}.pc reports ${reported}, not ${version#v}" >&2; \
+            exit 1; \
+        fi; \
+        gcc -shared -Wl,-z,text -o /tmp/whole.so -Wl,--whole-archive "/opt/libvips-deps/lib/${archive}" -Wl,--no-whole-archive; \
+        nm -A "/opt/libvips-deps/lib/${archive}" >/tmp/symbols; \
+        grep -q ' U __stack_chk_fail$' /tmp/symbols; \
+        grep -Eq ' U __[a-z]+_chk$' /tmp/symbols; \
+        if [[ "${name}" != dav1d ]]; then \
+            install -D -m 0644 "/src/${name}/${notice}" "/opt/libvips-deps/share/doc/${name}/${notice}"; \
+        fi; \
+        test -f "/opt/libvips-deps/share/doc/${name}/${notice}"; \
+        echo "${name} ${version#v} ${commit} /opt/libvips-deps/share/doc/${name}/${notice}" >>/tmp/libvips-deps.txt; \
+    done; \
+    rm /tmp/whole.so; \
+    nm -C /opt/libvips-deps/lib/libheif.a >/tmp/symbols; \
+    grep -q ' U dav1d_open$' /tmp/symbols; \
+    decoders=$(sed -n 's/.* T get_decoder_plugin_\([a-z0-9_]*\)(.*$/\1/p' /tmp/symbols | sort -u | paste -sd ' '); \
+    encoders=$(sed -n 's/.* T get_encoder_plugin_\([a-z0-9_]*\)(.*$/\1/p' /tmp/symbols | sort -u | paste -sd ' '); \
+    if [[ "${decoders}" != dav1d || "${encoders}" != mask ]]; then \
+        echo "libheif has the decoders '${decoders}', not 'dav1d', and the encoders '${encoders}', not 'mask'" >&2; \
+        exit 1; \
+    fi; \
+    if grep -Ew 'U (dlopen|dlmopen)' /tmp/symbols >&2; then \
+        echo "libheif imports dlopen, above: it would load a plugin at run time" >&2; \
+        exit 1; \
+    fi; \
+    cat /tmp/libvips-deps.txt
