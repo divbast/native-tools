@@ -72,7 +72,17 @@
     },
     {
       "customType": "regex",
-      "description": "Every package the Containerfile's stages install with apt, each pinned name=version on a line of its own, to Docker Hardened Images' own build: the toolchain's, each tool stage's headers and build tools, and the codec libraries ffmpeg-lidarr links in statically. They come from DHI's own Debian repository, the one those stages' apt reads alone, since the toolchain deletes Debian's sources, and whose amd64 and arm64 indexes carry the same versions. Most end +dhiN; a package of DHI's own may not. DHI deletes a superseded build, so a pin left behind fails the build until this moves it.",
+      "description": "ARG CMAKE_VERSION and the ARG CMAKE_COMMIT beneath it, captured together, from Kitware/CMake's tags: its digest is the commit the tag names, which the cmake stage checks out and checks the tag still names. The versioning reads release tags alone, v4.5.1, so a release candidate such as v4.5.0-rc3 never matches. Its tags are annotated, and the digest is the commit a tag peels to. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG CMAKE_VERSION=(?<currentValue>\\S+)\\nARG CMAKE_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "Kitware/CMake",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG CMAKE_VERSION={{{newValue}}}\nARG CMAKE_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "Every package the Containerfile's stages install with apt, each pinned name=version on a line of its own, to Docker Hardened Images' own build: the toolchain's, each tool stage's headers and build tools, the codec libraries ffmpeg-lidarr links in statically, and the image libraries libvips-seerr links into libvips statically. They come from DHI's own Debian repository, the one those stages' apt reads alone, since the toolchain deletes Debian's sources, and whose amd64 and arm64 indexes carry the same versions. Most end +dhiN; a package of DHI's own may not. DHI deletes a superseded build, so a pin left behind fails the build until this moves it.",
       "managerFilePatterns": ["/^Containerfile$/"],
       "matchStrings": [" (?<depName>[a-z0-9][a-z0-9.+-]*)=(?<currentValue>[0-9][^\\s=;]*) \\\\"],
       "datasourceTemplate": "deb",
@@ -107,6 +117,86 @@
       "datasourceTemplate": "github-tags",
       "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
       "autoReplaceStringTemplate": "ARG MEDIAINFO_VERSION={{{newValue}}}\nARG MEDIAINFO_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG LIBEXIF_VERSION and the ARG LIBEXIF_COMMIT beneath it, captured together, from libexif/libexif's tags: its digest is the commit the tag names, which the libvips-deps stage checks out and checks the tag still names. The versioning reads release tags alone, v0.6.26, so its tags of the older shape libexif-0_6_26-release never match. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG LIBEXIF_VERSION=(?<currentValue>\\S+)\\nARG LIBEXIF_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "libexif/libexif",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG LIBEXIF_VERSION={{{newValue}}}\nARG LIBEXIF_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG CGIF_VERSION and the ARG CGIF_COMMIT beneath it, captured together, from dloebl/cgif's tags: its digest is the commit the tag names, which the libvips-deps stage checks out and checks the tag still names. The versioning reads release tags alone, v0.5.4, so its older tags of the shape V0.3.2 never match. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG CGIF_VERSION=(?<currentValue>\\S+)\\nARG CGIF_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "dloebl/cgif",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG CGIF_VERSION={{{newValue}}}\nARG CGIF_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG IMAGEQUANT_VERSION and the ARG IMAGEQUANT_COMMIT beneath it, captured together, from lovell/libimagequant's tags: its digest is the commit the tag names, which the libvips-deps stage checks out and checks the tag still names. The versioning reads release tags alone, v2.4.1. Its tags are annotated, and the digest is the commit a tag peels to. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG IMAGEQUANT_VERSION=(?<currentValue>\\S+)\\nARG IMAGEQUANT_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "lovell/libimagequant",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG IMAGEQUANT_VERSION={{{newValue}}}\nARG IMAGEQUANT_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG LIBHEIF_VERSION and the ARG LIBHEIF_COMMIT beneath it, captured together, from strukturag/libheif's tags: its digest is the commit the tag names, which the libvips-deps stage checks out and checks the tag still names. The versioning reads release tags alone, v1.23.7, so a release candidate such as v1.18.0-rc1 never matches. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG LIBHEIF_VERSION=(?<currentValue>\\S+)\\nARG LIBHEIF_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "strukturag/libheif",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG LIBHEIF_VERSION={{{newValue}}}\nARG LIBHEIF_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG HIGHWAY_VERSION and the ARG HIGHWAY_COMMIT beneath it, captured together, from google/highway's tags: its digest is the commit the tag names, which the libvips-deps stage checks out and checks the tag still names. The versioning reads release tags alone, 1.4.0. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG HIGHWAY_VERSION=(?<currentValue>\\S+)\\nARG HIGHWAY_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "google/highway",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG HIGHWAY_VERSION={{{newValue}}}\nARG HIGHWAY_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG UTIL_LINUX_VERSION and the ARG UTIL_LINUX_COMMIT beneath it, captured together, from util-linux/util-linux's tags: its digest is the commit the tag names, which the libvips-deps stage checks out and checks the tag still names. The versioning reads release tags alone, v2.42.4 or v2.42, so a release candidate such as v2.42-rc1 and a development tag such as v2.43-devel never match. Its tags are annotated, and the digest is the commit a tag peels to. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG UTIL_LINUX_VERSION=(?<currentValue>\\S+)\\nARG UTIL_LINUX_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "util-linux/util-linux",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG UTIL_LINUX_VERSION={{{newValue}}}\nARG UTIL_LINUX_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG SELINUX_VERSION and the ARG SELINUX_COMMIT beneath it, captured together, from SELinuxProject/selinux's tags: its digest is the commit the tag names, which the libvips-deps stage checks out and checks the tag still names. The versioning reads release tags alone, 3.11 or 3.8.1, so a release candidate such as 3.12-rc3 never matches. Its tags are annotated, and the digest is the commit a tag peels to. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG SELINUX_VERSION=(?<currentValue>\\S+)\\nARG SELINUX_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "SELinuxProject/selinux",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG SELINUX_VERSION={{{newValue}}}\nARG SELINUX_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG LIBVIPS_VERSION and the ARG LIBVIPS_COMMIT beneath it, captured together, from libvips/libvips's tags: its digest is the commit the tag names, which the libvips-seerr stage checks out and checks the tag still names. The versioning reads release tags alone, v8.18.7, so a release candidate such as v8.19.0-rc4 never matches. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG LIBVIPS_VERSION=(?<currentValue>\\S+)\\nARG LIBVIPS_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "libvips/libvips",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG LIBVIPS_VERSION={{{newValue}}}\nARG LIBVIPS_COMMIT={{{newDigest}}}"
     }
   ],
   "packageRules": [
@@ -134,16 +224,23 @@
       "automerge": true
     },
     {
-      "description": "dav1d's releases, majors among them, each merging once every check passes: the dav1d stage fails on a tag that no longer names its commit, on a meson.build that names another release, on a shared library installed, or on a library in which no object calls the stack protector's check or no object a FORTIFY_SOURCE check; and ffmpeg-servarr's on any difference between what it built and variants/ffmpeg-servarr.expect, on a COPYING that no longer gives BSD-2-Clause, and on a library a consumer's runtime does not ship. It moves ffmpeg-servarr's recipe alone.",
+      "description": "dav1d's releases, majors among them, each merging once every check passes: the dav1d stage fails on a tag that no longer names its commit, on a meson.build that names another release, on a shared library installed, or on a library in which no object calls the stack protector's check or no object a FORTIFY_SOURCE check; ffmpeg-servarr's on any difference between what it built and variants/ffmpeg-servarr.expect, on a COPYING that no longer gives BSD-2-Clause, and on a library a consumer's runtime does not ship; the libvips-deps stage, which copies dav1d in for libheif, on a pkg-config file that reports another release, on an archive that is not position-independent code, and on a libheif that no longer decodes with it; and libvips-seerr's on any difference between what it built and variants/libvips-seerr.expect. It moves ffmpeg-servarr's and libvips-seerr's recipes.",
       "matchDepNames": ["videolan/dav1d"],
-      "labels": ["ffmpeg"],
+      "labels": ["ffmpeg", "libvips"],
       "commitMessagePrefix": "dav1d:",
       "automerge": true
     },
     {
-      "description": "meson and ninja, which build dav1d and nothing a carrier holds, each in a PR of its own, merging once every check passes: each stage fails on a tag that no longer names its commit and on a program that reports another release, and dav1d's and ffmpeg-servarr's builds run all their checks with them. Each moves ffmpeg-servarr's recipe alone.",
+      "description": "meson and ninja, which build dav1d, cgif, libimagequant, highway and libvips, and nothing a carrier holds but those libraries, each in a PR of its own, merging once every check passes: each stage fails on a tag that no longer names its commit and on a program that reports another release, and dav1d's, libvips-deps', ffmpeg-servarr's and libvips-seerr's builds run all their checks with them. Each moves ffmpeg-servarr's and libvips-seerr's recipes.",
       "matchDepNames": ["mesonbuild/meson", "ninja-build/ninja"],
-      "labels": ["ffmpeg"],
+      "labels": ["ffmpeg", "libvips"],
+      "commitMessagePrefix": "build:",
+      "automerge": true
+    },
+    {
+      "description": "CMake, which builds libheif and nothing a carrier holds, in a PR of its own, merging once every check passes: the cmake stage fails on a tag that no longer names its commit and on a cmake that reports another release, and libvips-deps' and libvips-seerr's builds run all their checks with it. It moves libvips-seerr's recipe alone.",
+      "matchDepNames": ["Kitware/CMake"],
+      "labels": ["libvips"],
       "commitMessagePrefix": "build:",
       "automerge": true
     },
@@ -153,6 +250,13 @@
       "matchDatasources": ["deb"],
       "groupName": "DHI build packages",
       "commitMessagePrefix": "build:",
+      "automerge": true
+    },
+    {
+      "description": "libvips and the libraries it links from source, libexif, cgif, libimagequant, libheif, highway, util-linux's libmount and libblkid, and libselinux, each in a PR of its own, merging once every check passes: the libvips-deps stage fails on a tag that no longer names its commit, on a library whose pkg-config file reports another release, on a shared library installed, on an archive that is not position-independent code, on an archive in which no object calls the stack protector's check or no object a FORTIFY_SOURCE check, on a source with no licence file, and on a libheif that decodes with anything but dav1d, registers an encoder but its own for masks, or loads plugins; and the libvips-seerr stage on a tag that no longer names its commit, on a meson.build or vips that names another release, on any difference between what it built and variants/libvips-seerr.expect, on a library it links that has no static archive, on a libvips-cpp.so.42 that holds GLib of its own, on an archive member it links that is not position-independent code, on a library a consumer's runtime does not ship, and on a notice that no longer gives the licence its SBOM records. Each moves libvips-seerr's recipe alone.",
+      "matchDepNames": ["libvips/libvips", "libexif/libexif", "dloebl/cgif", "lovell/libimagequant", "strukturag/libheif", "google/highway", "util-linux/util-linux", "SELinuxProject/selinux"],
+      "labels": ["libvips"],
+      "commitMessagePrefix": "libvips:",
       "automerge": true
     },
     {
@@ -169,21 +273,28 @@
       "matchDatasources": ["docker"],
       "matchDepNames": ["dhi.io/python"],
       "matchCurrentValue": "/^3\\.13\\./",
-      "allowedVersions": "<3.14"
+      "allowedVersions": "/^3\\.13\\./"
     },
     {
       "description": "The Python 3.15 runtime tree stays on Python 3.15, the release SABnzbd and Calibre run on, moving only within it, so that RUNTIME_PYTHON315 and the tree check-elf reads under that name hold what they say. It moves to a newer Python with those images.",
       "matchDatasources": ["docker"],
       "matchDepNames": ["dhi.io/python"],
       "matchCurrentValue": "/^3\\.15\\./",
-      "allowedVersions": "<3.16"
+      "allowedVersions": "/^3\\.15\\./"
     },
     {
       "description": "The ASP.NET Core runtime tree stays on .NET 10, the release Sonarr, Radarr and Lidarr run on, moving only within it. It moves to a newer major with those images.",
       "matchDatasources": ["docker"],
       "matchDepNames": ["dhi.io/aspnetcore"],
       "matchCurrentValue": "/^10\\./",
-      "allowedVersions": "<11"
+      "allowedVersions": "/^10\\./"
+    },
+    {
+      "description": "Seerr runs on DHI's Node 22 (its stable release's engines.node). Lift with Seerr's own hold.",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["dhi.io/node"],
+      "matchCurrentValue": "/^22\\./",
+      "allowedVersions": "/^22\\./"
     }
   ]
 }

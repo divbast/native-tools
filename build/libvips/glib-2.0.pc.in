@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: glib-2.0
+Description: GLib's headers; its code is in libvips.so.42
+Version: @GLIB_VERSION@
+Libs:
+Cflags: -I${includedir}/glib-2.0 -I${includedir}

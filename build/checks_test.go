@@ -8,6 +8,7 @@
 package build
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"os"
@@ -37,17 +38,19 @@ func (r result) errorLines() []string {
 }
 
 // run runs ./<script>.sh with args and env, beside a PATH that finds the
-// stubs in testdata/stubs before the host's own tools, and nothing else of
-// the host's environment.
+// stubs in testdata/stubs, readelf and ar, before the host's own tools, and
+// nothing else of the host's environment.
 func run(t *testing.T, script string, args []string, env map[string]string) result {
 	t.Helper()
 	bin := t.TempDir()
-	stub, err := filepath.Abs(filepath.Join("testdata", "stubs", "readelf.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if linkErr := os.Symlink(stub, filepath.Join(bin, "readelf")); linkErr != nil {
-		t.Fatal(linkErr)
+	for _, tool := range []string{"readelf", "ar"} {
+		stub, err := filepath.Abs(filepath.Join("testdata", "stubs", tool+".sh"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if linkErr := os.Symlink(stub, filepath.Join(bin, tool)); linkErr != nil {
+			t.Fatal(linkErr)
+		}
 	}
 	answers, err := filepath.Abs(filepath.Join("testdata", "readelf"))
 	if err != nil {
@@ -125,7 +128,7 @@ var glibc = []string{"libc.so.6", "libm.so.6"}
 
 func TestCheckELF(t *testing.T) {
 	t.Parallel()
-	every := map[string][]string{"python3.13": glibc, "python3.15": glibc, "aspnetcore": glibc}
+	every := map[string][]string{"aspnetcore": glibc, "node22": glibc, "python3.13": glibc, "python3.15": glibc}
 
 	tests := []struct {
 		name string
@@ -136,8 +139,14 @@ func TestCheckELF(t *testing.T) {
 		trees map[string][]string
 		// noTrees points RUNTIMES at a directory that holds no tree.
 		noTrees bool
+		// carrierLibs are the files of the carrier's own lib directory, which
+		// check-elf takes as a third argument when the field is set.
+		carrierLibs []string
 		// edit rewrites the binary's -d answer, old to new, once.
 		edit [2]string
+		// wantNeeds is the library list stdout must end with, when it is not
+		// the hardened case's.
+		wantNeeds string
 		// want holds one string per ERROR line the script must print. Empty
 		// means it passes.
 		want []string
@@ -148,38 +157,46 @@ func TestCheckELF(t *testing.T) {
 		{name: "no-relro", as: "norelro", trees: every, want: []string{"RELRO"}},
 		{
 			name: "needs-what-one-runtime-lacks", as: "hardened",
-			trees: map[string][]string{"python3.13": glibc, "python3.15": glibc, "aspnetcore": {"libc.so.6"}},
+			trees: map[string][]string{"aspnetcore": {"libc.so.6"}, "node22": glibc, "python3.13": glibc, "python3.15": glibc},
 			want:  []string{"libm.so.6, which the aspnetcore runtime does not ship"},
+		},
+		// Node 22's runtime is one of the trees: a library the other three
+		// ship and it does not is a fault.
+		{
+			name: "needs-what-node22-lacks", as: "hardened",
+			trees: map[string][]string{"aspnetcore": glibc, "node22": {"libc.so.6"}, "python3.13": glibc, "python3.15": glibc},
+			want:  []string{"libm.so.6, which the node22 runtime does not ship"},
 		},
 		{
 			name: "needs-what-no-runtime-ships", as: "hardened", trees: every,
 			edit: [2]string{"Shared library: [libm.so.6]", "Shared library: [libavcodec.so.62]"},
 			want: []string{
 				"libavcodec.so.62, which the aspnetcore runtime does not ship",
+				"libavcodec.so.62, which the node22 runtime does not ship",
 				"libavcodec.so.62, which the python3.13 runtime does not ship",
 				"libavcodec.so.62, which the python3.15 runtime does not ship",
 			},
 		},
-		{name: "no-runtime", as: "hardened", noTrees: true, want: []string{"python3.13, python3.15 and aspnetcore"}},
-		// The three consumers' trees exactly: one left out would go
+		{name: "no-runtime", as: "hardened", noTrees: true, want: []string{"aspnetcore, node22, python3.13 and python3.15"}},
+		// The four consumers' trees exactly: one left out would go
 		// unchecked, and one more is a tree no consumer runs on.
 		{
-			name: "a-runtime-missing", as: "hardened", trees: map[string][]string{"python3.13": glibc, "python3.15": glibc},
-			want: []string{"python3.13, python3.15 and aspnetcore"},
+			name: "a-runtime-missing", as: "hardened", trees: map[string][]string{"aspnetcore": glibc, "python3.13": glibc, "python3.15": glibc},
+			want: []string{"aspnetcore, node22, python3.13 and python3.15"},
 		},
 		{
-			name: "a-runtime-more", as: "hardened", trees: map[string][]string{"python3.13": glibc, "python3.15": glibc, "aspnetcore": glibc, "python3.12": glibc},
-			want: []string{"python3.13, python3.15 and aspnetcore"},
+			name: "a-runtime-more", as: "hardened", trees: map[string][]string{"aspnetcore": glibc, "node22": glibc, "python3.12": glibc, "python3.13": glibc, "python3.15": glibc},
+			want: []string{"aspnetcore, node22, python3.13 and python3.15"},
 		},
 		// A library counts only in usr/lib or usr/lib/<triplet>, where the
 		// loader looks, and only by its exact name.
 		{
 			name: "a-library-in-usr-lib", as: "hardened",
-			trees: map[string][]string{"python3.13": {"usr/lib/libc.so.6", "usr/lib/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc},
+			trees: map[string][]string{"python3.13": {"usr/lib/libc.so.6", "usr/lib/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc, "node22": glibc},
 		},
 		{
 			name: "a-library-deeper-down", as: "hardened",
-			trees: map[string][]string{"python3.13": {"libc.so.6", "usr/lib/python3.13/lib-dynload/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc},
+			trees: map[string][]string{"python3.13": {"libc.so.6", "usr/lib/python3.13/lib-dynload/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc, "node22": glibc},
 			want:  []string{"libm.so.6, which the python3.13 runtime does not ship"},
 		},
 		{
@@ -187,8 +204,37 @@ func TestCheckELF(t *testing.T) {
 			edit: [2]string{"Shared library: [libm.so.6]", "Shared library: [lib?.so.6]"},
 			want: []string{
 				"lib?.so.6, which the aspnetcore runtime does not ship",
+				"lib?.so.6, which the node22 runtime does not ship",
 				"lib?.so.6, which the python3.13 runtime does not ship",
 				"lib?.so.6, which the python3.15 runtime does not ship",
+			},
+		},
+		// A library the carrier holds itself, in its own lib directory, needs
+		// no runtime to ship it, and only when the carrier root is given.
+		{
+			name: "a-library-the-carrier-holds", as: "hardened", trees: every,
+			edit:        [2]string{"Shared library: [libm.so.6]", "Shared library: [libvips.so.42]"},
+			carrierLibs: []string{"libvips.so.42"}, wantNeeds: "libvips.so.42 libc.so.6",
+		},
+		{
+			name: "a-library-the-carrier-lacks", as: "hardened", trees: every,
+			edit:        [2]string{"Shared library: [libm.so.6]", "Shared library: [libvips.so.42]"},
+			carrierLibs: []string{"libvips.so.8"},
+			want: []string{
+				"libvips.so.42, which the aspnetcore runtime does not ship",
+				"libvips.so.42, which the node22 runtime does not ship",
+				"libvips.so.42, which the python3.13 runtime does not ship",
+				"libvips.so.42, which the python3.15 runtime does not ship",
+			},
+		},
+		{
+			name: "a-library-the-carrier-holds-without-its-root", as: "hardened", trees: every,
+			edit: [2]string{"Shared library: [libm.so.6]", "Shared library: [libvips.so.42]"},
+			want: []string{
+				"libvips.so.42, which the aspnetcore runtime does not ship",
+				"libvips.so.42, which the node22 runtime does not ship",
+				"libvips.so.42, which the python3.13 runtime does not ship",
+				"libvips.so.42, which the python3.15 runtime does not ship",
 			},
 		},
 		{name: "relative-carrier-path", as: "hardened", trees: every, args: []string{"", "bin/ffmpeg"}, want: []string{"bin/ffmpeg"}},
@@ -226,6 +272,13 @@ func TestCheckELF(t *testing.T) {
 					args[0] = bin
 				}
 			}
+			if tt.carrierLibs != nil {
+				carrier := t.TempDir()
+				for _, lib := range tt.carrierLibs {
+					write(t, filepath.Join(carrier, "lib", lib), "")
+				}
+				args = append(args, carrier)
+			}
 			root := runtimes(t, tt.trees)
 			if tt.noTrees {
 				root = t.TempDir()
@@ -236,7 +289,11 @@ func TestCheckELF(t *testing.T) {
 				if r.code != 0 {
 					t.Fatalf("check-elf exited %d:\n%s", r.code, r.stderr)
 				}
-				if want := "/bin/ffmpeg libm.so.6 libc.so.6\n"; r.stdout != want {
+				want := "/bin/ffmpeg libm.so.6 libc.so.6\n"
+				if tt.wantNeeds != "" {
+					want = "/bin/ffmpeg " + tt.wantNeeds + "\n"
+				}
+				if r.stdout != want {
 					t.Errorf("stdout = %q, want %q, the line needs.txt takes", r.stdout, want)
 				}
 				return
@@ -381,5 +438,212 @@ func TestManifestTestdataIsWhatRecordsWrites(t *testing.T) {
 		if !line.MatchString(strings.TrimSuffix(l, "\n")) {
 			t.Errorf("the manifest's testdata needs.txt holds %q, not a line check-elf prints", l)
 		}
+	}
+}
+
+// stubVips stands in for the built vips: asked for --vips-config, it
+// prints config.txt beside it, and for -l foreign foreign.txt, as vips
+// prints them; it fails when the file it would print is absent, and on any
+// other call.
+const stubVips = `#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+case "$*" in
+--vips-config) cat "${here}/config.txt" ;;
+"-l foreign") cat "${here}/foreign.txt" ;;
+*) exit 3 ;;
+esac
+`
+
+const (
+	vipsConfig = "enable modules: false\nGIF save with cgif: true\n"
+	// vipsForeign is a cut of what vips -l foreign prints: each line names
+	// a class, its nickname, then a description and flags.
+	vipsForeign = "    VipsForeign (foreign), load and save image files, priority=0\n" +
+		"      VipsForeignLoad (load), loaders, priority=0\n" +
+		"          VipsForeignLoadPngBuffer (pngload_buffer), load png from buffer, priority=200, is_a_buffer, header, load\n" +
+		"      VipsForeignSave (save), savers, priority=0, \n" +
+		"          VipsForeignSaveCgifBuffer (gifsave_buffer), save as gif, nocache (.gif), priority=0, rgb alpha \n"
+	// vipsExpect is what check-libvips holds that output to.
+	vipsExpect = vipsConfig + "foreign:\n" +
+		"    VipsForeign (foreign)\n" +
+		"      VipsForeignLoad (load)\n" +
+		"          VipsForeignLoadPngBuffer (pngload_buffer)\n" +
+		"      VipsForeignSave (save)\n" +
+		"          VipsForeignSaveCgifBuffer (gifsave_buffer)\n"
+)
+
+func TestCheckLibvips(t *testing.T) {
+	t.Parallel()
+	noGifsave := strings.Replace(vipsForeign, "          VipsForeignSaveCgifBuffer (gifsave_buffer), save as gif, nocache (.gif), priority=0, rgb alpha \n", "", 1)
+	tests := []struct {
+		name string
+		// config and foreign replace what the stub prints, and noConfig and
+		// noForeign make that call fail.
+		config, foreign     *string
+		noConfig, noForeign bool
+		// expect replaces the .expect, and noExpect leaves none.
+		expect   *string
+		noExpect bool
+		// want are the ERROR lines, by a part of each; diff, a line the
+		// printed diff must hold.
+		want []string
+		diff string
+	}{
+		{name: "ok"},
+		// A description or flags reworded upstream do not count.
+		{name: "a-description-reworded", foreign: new(strings.ReplaceAll(vipsForeign, "save as gif", "write a GIF"))},
+		{name: "a-saver-missing", foreign: new(noGifsave), want: []string{"is not"}, diff: "-          VipsForeignSaveCgifBuffer (gifsave_buffer)"},
+		{
+			name: "a-loader-more", want: []string{"is not"}, diff: "+          VipsForeignLoadSvgBuffer (svgload_buffer)",
+			foreign: new(vipsForeign + "          VipsForeignLoadSvgBuffer (svgload_buffer), load svg, priority=0\n"),
+		},
+		{name: "an-option-changed", config: new(strings.Replace(vipsConfig, "cgif: true", "cgif: false", 1)), want: []string{"is not"}, diff: "+GIF save with cgif: false"},
+		{name: "an-expect-stale", expect: new(vipsExpect + "extra\n"), want: []string{"is not"}, diff: "-extra"},
+		{name: "no-expect", noExpect: true, want: []string{"does not exist"}},
+		{name: "config-failing", noConfig: true, want: []string{"vips --vips-config failed"}},
+		{name: "foreign-failing", noForeign: true, want: []string{"vips -l foreign failed"}},
+		{name: "every-fault", noExpect: true, noConfig: true, noForeign: true, want: []string{"does not exist", "vips --vips-config failed", "vips -l foreign failed"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			vips := filepath.Join(dir, "bin", "vips")
+			write(t, vips, stubVips)
+			if err := os.Chmod(vips, 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
+				t.Fatal(err)
+			}
+			if !tt.noConfig {
+				write(t, filepath.Join(dir, "bin", "config.txt"), *cmp.Or(tt.config, new(vipsConfig)))
+			}
+			if !tt.noForeign {
+				write(t, filepath.Join(dir, "bin", "foreign.txt"), *cmp.Or(tt.foreign, new(vipsForeign)))
+			}
+			expectFile := filepath.Join(dir, "libvips-x.expect")
+			if !tt.noExpect {
+				write(t, expectFile, *cmp.Or(tt.expect, new(vipsExpect)))
+			}
+
+			r := run(t, "check-libvips", []string{vips, expectFile}, nil)
+			if len(tt.want) == 0 {
+				if r.code != 0 {
+					t.Fatalf("check-libvips.sh exited %d:\n%s", r.code, r.stderr)
+				}
+				return
+			}
+			if r.code != 1 {
+				t.Fatalf("check-libvips.sh exited %d, want 1 naming %q:\n%s", r.code, tt.want, r.stderr)
+			}
+			lines := r.errorLines()
+			if len(lines) != len(tt.want) {
+				t.Fatalf("check-libvips.sh printed %d ERROR lines, want %d (%q):\n%s", len(lines), len(tt.want), tt.want, r.stderr)
+			}
+			for i, part := range tt.want {
+				if !strings.Contains(lines[i], part) {
+					t.Errorf("ERROR line %d is %q, want it to name %q", i+1, lines[i], part)
+				}
+			}
+			if tt.diff != "" && !strings.Contains(r.stderr, "\n"+tt.diff+"\n") {
+				t.Errorf("check-libvips.sh printed no diff line %q:\n%s", tt.diff, r.stderr)
+			}
+		})
+	}
+}
+
+// TestCheckLibvipsUsage checks that a wrong call is a usage error, not a
+// failed check.
+func TestCheckLibvipsUsage(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"one argument":    {"one"},
+		"three arguments": {"one", "two", "three"},
+	} {
+		if r := run(t, "check-libvips", args, nil); r.code != 2 {
+			t.Errorf("check-libvips.sh with %s exited %d, want 2", name, r.code)
+		}
+	}
+}
+
+// TestCheckPIC runs check-pic on a member list as a linker map gives it,
+// each archive a directory of members for the ar stub, each member naming
+// the testdata/readelf case whose rW.txt the readelf stub answers with:
+// what GNU readelf 2.44 printed for object files of DHI's archives and of
+// archives built with -fPIC.
+func TestCheckPIC(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// members are the archive's members, each by the case it answers as.
+		members map[string]string
+		// lines replace the MEMBERS file, which otherwise lists every member.
+		lines *string
+		// want are the ERROR lines, by a part of each, sorted.
+		want []string
+	}{
+		{name: "pic", members: map[string]string{"a.o": "pic-amd64", "b.o": "pic-arm64"}},
+		{name: "tls-local-exec-amd64", members: map[string]string{"a.o": "pic-amd64", "setrans_client.o": "tlsle-amd64"}, want: []string{"libx.a(setrans_client.o) is not position-independent code: it has relocations R_X86_64_TPOFF32"}},
+		{
+			name: "tls-local-exec-arm64", members: map[string]string{"setrans_client.o": "tlsle-arm64"},
+			want: []string{"R_AARCH64_TLSLE_ADD_TPREL_"},
+		},
+		{name: "absolute-amd64", members: map[string]string{"a.o": "abs-amd64"}, want: []string{"libx.a(a.o) is not position-independent code"}},
+		{name: "absolute-arm64", members: map[string]string{"a.o": "abs-arm64"}, want: []string{"R_AARCH64_ABS32"}},
+		{
+			name: "two-members", members: map[string]string{"a.o": "abs-amd64", "b.o": "tlsle-arm64"},
+			want: []string{"libx.a(a.o)", "libx.a(b.o)"},
+		},
+		{name: "a-member-missing", members: map[string]string{"a.o": "pic-amd64"}, lines: new("ARCHIVE(a.o)\nARCHIVE(gone.o)\n"), want: []string{"libx.a(gone.o) cannot be read"}},
+		{name: "not-a-member-line", members: map[string]string{"a.o": "pic-amd64"}, lines: new("ARCHIVE(a.o)\nlibvips/libforeign.a\n"), want: []string{"is not ARCHIVE(MEMBER)"}},
+		{name: "no-members", members: map[string]string{}, lines: new(""), want: []string{"lists no archive member"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			archive := filepath.Join(dir, "lib", "libx.a")
+			if err := os.MkdirAll(archive, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			var lines strings.Builder
+			for _, member := range slices.Sorted(maps.Keys(tt.members)) {
+				answers, err := filepath.Abs(filepath.Join("testdata", "readelf", tt.members[member]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(archive, member), answers)
+				lines.WriteString(archive + "(" + member + ")\n")
+			}
+			text := lines.String()
+			if tt.lines != nil {
+				text = strings.ReplaceAll(*tt.lines, "ARCHIVE", archive)
+			}
+			list := filepath.Join(dir, "members")
+			write(t, list, text)
+
+			r := run(t, "check-pic", []string{list}, nil)
+			if len(tt.want) == 0 {
+				if r.code != 0 {
+					t.Fatalf("check-pic.sh exited %d:\n%s", r.code, r.stderr)
+				}
+				return
+			}
+			if r.code != 1 {
+				t.Fatalf("check-pic.sh exited %d, want 1 naming %q:\n%s", r.code, tt.want, r.stderr)
+			}
+			got := r.errorLines()
+			if len(got) != len(tt.want) {
+				t.Fatalf("ERROR lines = %q, want %d, one per %q", got, len(tt.want), tt.want)
+			}
+			slices.Sort(got)
+			for i, part := range tt.want {
+				if !strings.Contains(got[i], part) {
+					t.Errorf("ERROR line %q, want it to hold %q", got[i], part)
+				}
+			}
+		})
+	}
+	if r := run(t, "check-pic", nil, nil); r.code != 2 {
+		t.Errorf("check-pic.sh with no argument exited %d, want 2", r.code)
 	}
 }

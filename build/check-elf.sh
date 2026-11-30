@@ -2,15 +2,18 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-# check-elf BINARY PATH: the check every ELF file a carrier holds must
-# pass, run in a tool's stage on BINARY, the file as built, which the
-# carrier holds at PATH. BINARY must be position-independent, bound at load
-# (BIND_NOW), with a read-only relocation table (RELRO), and need no
+# check-elf BINARY PATH [CARRIER_ROOT]: the check every ELF file a carrier
+# holds must pass, run in a tool's stage on BINARY, the file as built, which
+# the carrier holds at PATH. BINARY must be position-independent, bound at
+# load (BIND_NOW), with a read-only relocation table (RELRO), and need no
 # library that one of the runtime trees under RUNTIMES (/runtimes, as the
-# check-elf stage lays them out) does not ship: python3.13, python3.15 and
-# aspnetcore, exactly those, one per consumer's runtime. A tree ships a
-# library when it holds a file of exactly its name in usr/lib or
-# usr/lib/<triplet>, where the loader looks.
+# check-elf stage lays them out) does not ship: aspnetcore, node22,
+# python3.13 and python3.15, exactly those, one per consumer's runtime. A
+# tree ships a library when it holds a file of exactly its name in usr/lib
+# or usr/lib/<triplet>, where the loader looks. A library the carrier ships
+# itself needs no tree to: it is shipped when CARRIER_ROOT/lib holds a file
+# of exactly its name, CARRIER_ROOT being the root the carrier's files are
+# staged under.
 #
 # On success it prints one line, PATH and then each library BINARY needs,
 # in the order its dynamic section lists them, one space apart: the line
@@ -26,12 +29,13 @@ fail() {
 	FAILED=1
 }
 
-if (($# != 2)); then
-	echo "ERROR: usage: check-elf BINARY PATH, PATH being where the carrier holds BINARY" >&2
+if (($# != 2 && $# != 3)); then
+	echo "ERROR: usage: check-elf BINARY PATH [CARRIER_ROOT], PATH being where the carrier holds BINARY" >&2
 	exit 2
 fi
 bin="${1}"
 path="${2}"
+carrier="${3-}"
 runtimes="${RUNTIMES:-/runtimes}"
 
 if [[ ! -f "${bin}" ]]; then
@@ -42,7 +46,7 @@ if [[ "${path}" != /* ]]; then
 elif [[ "${path}" == /records/* ]]; then
 	fail "${path} is under /records/, which holds the carrier's records, not its binaries."
 fi
-expected=(aspnetcore python3.13 python3.15)
+expected=(aspnetcore node22 python3.13 python3.15)
 found=()
 for tree in "${runtimes}"/*/; do
 	if [[ -d "${tree}" ]]; then
@@ -51,7 +55,7 @@ for tree in "${runtimes}"/*/; do
 	fi
 done
 if [[ "${found[*]-}" != "${expected[*]}" ]]; then
-	fail "the runtime trees under ${runtimes} are \"${found[*]-}\", not python3.13, python3.15 and aspnetcore, one per consumer's runtime; copy the check-elf stage in first."
+	fail "the runtime trees under ${runtimes} are \"${found[*]-}\", not aspnetcore, node22, python3.13 and python3.15, one per consumer's runtime; copy the check-elf stage in first."
 fi
 trees=()
 for name in "${expected[@]}"; do
@@ -84,6 +88,10 @@ done <<<"${needed}"
 for lib in "${needs[@]}"; do
 	if [[ "${lib}" == */* ]]; then
 		fail "${bin} needs ${lib}, a path, not a library's name."
+		continue
+	fi
+	# A library the carrier holds itself, by its exact name
+	if [[ -n "${carrier}" && (-e "${carrier}/lib/${lib}" || -L "${carrier}/lib/${lib}") ]]; then
 		continue
 	fi
 	for tree in "${trees[@]}"; do

@@ -1,0 +1,15 @@
+
+Relocation section '.rela.text' at offset 0x17f0 contains 4 entries:
+    Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+0000000000000580  0000000100000115 R_AARCH64_ADD_ABS_LO12_NC 0000000000000000 .text + 210
+0000000000000584  000000300000011b R_AARCH64_CALL26       0000000000000000 pthread_once + 0
+0000000000000588  0000000200000116 R_AARCH64_LDST8_ABS_LO12_NC 0000000000000000 .bss + 0
+0000000000000590  0000000200000113 R_AARCH64_ADR_PREL_PG_HI21 0000000000000000 .bss + 0
+
+Relocation section '.rela.data.rel.ro' at offset 0x1a00 contains 1 entry:
+    Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+0000000000000000  0000000100000101 R_AARCH64_ABS64        0000000000000000 .text + 0
+
+Relocation section '.rela.debug_line' at offset 0x2000 contains 1 entry:
+    Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+0000000000000008  0000000a00000102 R_AARCH64_ABS32        0000000000000000 .debug_line_str + 0

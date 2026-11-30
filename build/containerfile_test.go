@@ -4,10 +4,12 @@
 package build
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -198,6 +200,7 @@ var runtimeTrees = map[string]string{
 	"python3.13": "RUNTIME_PYTHON313",
 	"python3.15": "RUNTIME_PYTHON315",
 	"aspnetcore": "RUNTIME_ASPNETCORE",
+	"node22":     "RUNTIME_NODE22",
 }
 
 // TestCheckELFStageHoldsEveryRuntimeTree checks that the Containerfile's
@@ -311,6 +314,405 @@ func TestFFmpegStagesDeclareEveryList(t *testing.T) {
 			t.Parallel()
 			if len(ffmpegListProblems(mutant)) == 0 {
 				t.Error("passes a stage with " + name)
+			}
+		})
+	}
+}
+
+// libvipsDep is one source the libvips carrier is built from: its GitHub
+// repository, the stage that fetches it, and the stage that one is FROM.
+type libvipsDep struct{ repo, stage, from string }
+
+// libvipsDeps are the sources the libvips carrier is built from, each by
+// the pin pair <NAME>_VERSION and <NAME>_COMMIT: libvips itself, which the
+// libvips-seerr stage builds on the libvips-deps stage; the libraries the
+// libvips-deps stage builds; and CMake, which the cmake stage builds for
+// libheif's build. dav1d is not among them: the libvips-deps stage copies
+// it in from the dav1d stage, which builds it from its own pins.
+var libvipsDeps = map[string]libvipsDep{
+	"LIBVIPS":    {"libvips/libvips", "libvips-seerr", "libvips-deps"},
+	"LIBEXIF":    {"libexif/libexif", "libvips-deps", "toolchain"},
+	"CGIF":       {"dloebl/cgif", "libvips-deps", "toolchain"},
+	"IMAGEQUANT": {"lovell/libimagequant", "libvips-deps", "toolchain"},
+	"LIBHEIF":    {"strukturag/libheif", "libvips-deps", "toolchain"},
+	"HIGHWAY":    {"google/highway", "libvips-deps", "toolchain"},
+	"UTIL_LINUX": {"util-linux/util-linux", "libvips-deps", "toolchain"},
+	"SELINUX":    {"SELinuxProject/selinux", "libvips-deps", "toolchain"},
+	"CMAKE":      {"Kitware/CMake", "cmake", "toolchain"},
+}
+
+// customManager is what libvipsDepsProblems reads of a custom manager of
+// renovate.json.
+type customManager struct {
+	MatchStrings    []string `json:"matchStrings"`
+	DepNameTemplate string   `json:"depNameTemplate"`
+	Datasource      string   `json:"datasourceTemplate"`
+	Versioning      string   `json:"versioningTemplate"`
+}
+
+// stableOnly reports whether versioning, a custom manager's
+// versioningTemplate, is a regex: versioning anchored at both ends that
+// reads tag, the release the Containerfile pins, and none of the shapes a
+// prerelease of it takes.
+func stableOnly(versioning, tag string) bool {
+	pattern, ok := strings.CutPrefix(versioning, "regex:")
+	if !ok || !strings.HasPrefix(pattern, "^") || !strings.HasSuffix(pattern, "$") {
+		return false
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil || !re.MatchString(tag) {
+		return false
+	}
+	for _, prerelease := range []string{"-rc1", "rc1", "-alpha1", "-beta1", "-devel", "-dev", ".rc1"} {
+		if re.MatchString(tag + prerelease) {
+			return false
+		}
+	}
+	return true
+}
+
+// libvipsDepsProblems reports each source of libvipsDeps whose pins are
+// not adjacent, a tag then the commit it names; whose stage, FROM the
+// stage libvipsDeps names, does not declare both and fetch through
+// fetch-commit from its repository, by that commit and that tag; or whose
+// pins no custom manager of renovate.json reads, as one pair from that
+// repository's tags, with a versioning that reads the pinned tag and no
+// prerelease of it. And it
+// reports a libvips-deps stage that does not copy dav1d in from the dav1d
+// stage, or CMake from the cmake stage.
+func libvipsDepsProblems(containerfile, renovate string) []string {
+	var problems []string
+	var config struct {
+		CustomManagers []customManager `json:"customManagers"`
+	}
+	if err := json.Unmarshal([]byte(renovate), &config); err != nil {
+		return []string{fmt.Sprintf("renovate.json does not parse: %v", err)}
+	}
+	all := stages(containerfile)
+	find := func(name, from string) (stage, bool) {
+		at := slices.IndexFunc(all, func(s stage) bool { return s.name == name && s.from == from })
+		if at < 0 {
+			return stage{}, false
+		}
+		return all[at], true
+	}
+	deps, ok := find("libvips-deps", "toolchain")
+	if !ok {
+		return []string{"the Containerfile has no stage FROM toolchain AS libvips-deps"}
+	}
+	for _, copied := range []string{"COPY --from=dav1d /opt/dav1d ", "COPY --from=cmake /opt/cmake "} {
+		if !slices.ContainsFunc(deps.lines, func(line string) bool { return strings.HasPrefix(line, copied) }) {
+			problems = append(problems, fmt.Sprintf("the libvips-deps stage has no %s<dest>", copied))
+		}
+	}
+	pair := regexp.MustCompile(`(?m)^ARG ([A-Z0-9_]+)_VERSION=(\S+)\nARG ([A-Z0-9_]+)_COMMIT=([0-9a-f]{40})$`)
+	pinned := map[string]string{}
+	for _, m := range pair.FindAllStringSubmatch(containerfile, -1) {
+		if m[1] == m[3] {
+			pinned[m[1]] = m[2]
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(libvipsDeps)) {
+		dep := libvipsDeps[name]
+		repo := dep.repo
+		version, commit := name+"_VERSION", name+"_COMMIT"
+		tag, ok := pinned[name]
+		if !ok {
+			problems = append(problems, fmt.Sprintf("the Containerfile has no ARG %s=<tag> with ARG %s=<commit> on the line beneath it", version, commit))
+		}
+		s, ok := find(dep.stage, dep.from)
+		switch {
+		case !ok:
+			problems = append(problems, fmt.Sprintf("the Containerfile has no stage FROM %s AS %s", dep.from, dep.stage))
+		case !slices.Contains(s.lines, "ARG "+version) || !slices.Contains(s.lines, "ARG "+commit):
+			problems = append(problems, fmt.Sprintf("the %s stage does not declare ARG %s and ARG %s", s.name, version, commit))
+		}
+		fetch := fmt.Sprintf(`fetch-commit https://github.com/%s.git "${%s}" "${%s}" `, repo, commit, version)
+		if !strings.Contains(strings.Join(s.lines, "\n"), fetch) {
+			problems = append(problems, fmt.Sprintf("the %s stage does not run %s<dest>", dep.stage, fetch))
+		}
+		want := fmt.Sprintf(`ARG %s=(?<currentValue>\S+)\nARG %s=(?<currentDigest>[0-9a-f]{40})`, version, commit)
+		if !slices.ContainsFunc(config.CustomManagers, func(m customManager) bool {
+			return slices.Equal(m.MatchStrings, []string{want}) && m.DepNameTemplate == repo && m.Datasource == "github-tags" &&
+				stableOnly(m.Versioning, tag)
+		}) {
+			problems = append(problems, fmt.Sprintf("renovate.json has no custom manager matching %q from %s's github-tags whose versioning reads %s and no prerelease of it", want, repo, tag))
+		}
+	}
+	return problems
+}
+
+// TestLibvipsDepsPinned checks libvipsDepsProblems against the
+// Containerfile and renovate.json, and against each written in a way it
+// refuses.
+func TestLibvipsDepsPinned(t *testing.T) {
+	t.Parallel()
+	containerfile, renovate := read(t, "../Containerfile"), read(t, "../renovate.json")
+	for _, problem := range libvipsDepsProblems(containerfile, renovate) {
+		t.Error(problem)
+	}
+	for name, mutant := range map[string][2]string{
+		"pins apart": {
+			regexp.MustCompile(`(ARG CGIF_VERSION=\S+\n)`).ReplaceAllString(containerfile, "${1}ARG CGIF_NOTE=x\n"), renovate,
+		},
+		"a fetch by another tag": {
+			strings.Replace(containerfile, `"${LIBHEIF_COMMIT}" "${LIBHEIF_VERSION}"`, `"${LIBHEIF_COMMIT}" "v1.0.0"`, 1), renovate,
+		},
+		"no dav1d": {
+			strings.Replace(containerfile, "COPY --from=dav1d /opt/dav1d /opt/libvips-deps", "", 1), renovate,
+		},
+		"no manager": {
+			containerfile, strings.Replace(renovate, `"lovell/libimagequant"`, `"ImageOptim/libimagequant"`, 1),
+		},
+		"no cmake copied in": {
+			strings.Replace(containerfile, "COPY --from=cmake /opt/cmake /opt/cmake", "", 1), renovate,
+		},
+		"cmake fetched elsewhere": {
+			strings.Replace(containerfile, "FROM toolchain AS cmake", "FROM toolchain AS cmake-build", 1), renovate,
+		},
+		"libvips built elsewhere": {
+			strings.Replace(containerfile, "FROM libvips-deps AS libvips-seerr\n", "FROM toolchain AS libvips-seerr\n", 1), renovate,
+		},
+		"a manager admitting release candidates": {
+			containerfile, strings.Replace(renovate,
+				`"depNameTemplate": "strukturag/libheif",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"`,
+				`"depNameTemplate": "strukturag/libheif",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(-rc\\d+)?$"`, 1),
+		},
+		"a manager unanchored": {
+			containerfile, strings.Replace(renovate,
+				`"versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG HIGHWAY_VERSION`,
+				`"versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)",
+      "autoReplaceStringTemplate": "ARG HIGHWAY_VERSION`, 1),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if len(libvipsDepsProblems(mutant[0], mutant[1])) == 0 {
+				t.Error("passes " + name)
+			}
+		})
+	}
+}
+
+// libvipsOptions are the meson options the libvips-seerr stage must set,
+// and libvipsOn those of them that switch something on: each loader,
+// saver and library that Seerr's image optimiser can reach, and libvips'
+// C++ API, which sharp links. Every other feature is off through
+// -Dauto_features=disabled, so a new library in the build image can never
+// switch a loader on, and the built-in formats that need no library and
+// that Seerr never reads are off by name.
+var (
+	libvipsOn = []string{
+		"-Dcgif=enabled", "-Dcplusplus=true", "-Dexif=enabled", "-Dheif=enabled", "-Dhighway=enabled", "-Dimagequant=enabled",
+		"-Djpeg=enabled", "-Dlcms=enabled", "-Dnsgif=true", "-Dpng=enabled", "-Dtiff=enabled", "-Dwebp=enabled",
+	}
+	libvipsOff = []string{
+		"-Dauto_features=disabled", "-Danalyze=false", "-Ddeprecated=false", "-Dexamples=false", "-Dintrospection=disabled",
+		"-Dmodules=disabled", "-Dppm=false", "-Dradiance=false",
+	}
+)
+
+// libvipsOptionProblems reports a libvips-seerr stage that does not run
+// meson setup exactly once, shared, with every option of libvipsOff, and
+// with exactly libvipsOn of the options that switch something on.
+func libvipsOptionProblems(containerfile string) []string {
+	all := stages(containerfile)
+	at := slices.IndexFunc(all, func(s stage) bool { return s.name == "libvips-seerr" })
+	if at < 0 {
+		return []string{"the Containerfile has no stage libvips-seerr"}
+	}
+	var setups [][]string
+	var run []string
+	for _, line := range all[at].lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		run = append(run, strings.Fields(strings.TrimSuffix(trimmed, "\\"))...)
+		if strings.HasSuffix(trimmed, "\\") {
+			continue
+		}
+		if i := slices.Index(run, "setup"); i > 0 && strings.HasSuffix(run[i-1], "meson.py") {
+			setups = append(setups, run[i:])
+		}
+		run = nil
+	}
+	if len(setups) != 1 {
+		return []string{fmt.Sprintf("the libvips-seerr stage runs meson setup %d times, not once", len(setups))}
+	}
+	var problems []string
+	on, off := map[string]bool{}, map[string]bool{}
+	shared := false
+	for _, arg := range setups[0] {
+		arg = strings.Trim(arg, `"';`)
+		switch {
+		case arg == "--default-library=shared":
+			shared = true
+		case strings.HasPrefix(arg, "-D") && (strings.HasSuffix(arg, "=enabled") || strings.HasSuffix(arg, "=true")):
+			on[arg] = true
+		case strings.HasPrefix(arg, "-D") && (strings.HasSuffix(arg, "=disabled") || strings.HasSuffix(arg, "=false")):
+			off[arg] = true
+		}
+	}
+	if !shared {
+		problems = append(problems, "the libvips-seerr stage's meson setup does not set --default-library=shared")
+	}
+	if got := slices.Sorted(maps.Keys(on)); !slices.Equal(got, libvipsOn) {
+		problems = append(problems, fmt.Sprintf("the libvips-seerr stage's meson setup switches on %q, not exactly %q", got, libvipsOn))
+	}
+	for _, want := range libvipsOff {
+		if !off[want] {
+			problems = append(problems, "the libvips-seerr stage's meson setup does not set "+want)
+		}
+	}
+	return problems
+}
+
+// TestLibvipsAutoFeaturesDisabled checks libvipsOptionProblems against the
+// Containerfile, and against the stage written each way it refuses.
+func TestLibvipsAutoFeaturesDisabled(t *testing.T) {
+	t.Parallel()
+	containerfile := read(t, "../Containerfile")
+	for _, problem := range libvipsOptionProblems(containerfile) {
+		t.Error(problem)
+	}
+	for name, mutant := range map[string]string{
+		"auto features on":  strings.Replace(containerfile, "-Dauto_features=disabled", "-Dauto_features=auto", 1),
+		"no auto features":  strings.Replace(containerfile, "-Dauto_features=disabled ", "", 1),
+		"no cgif":           strings.Replace(containerfile, "-Dcgif=enabled ", "", 1),
+		"svg on":            strings.Replace(containerfile, "-Dcgif=enabled ", "-Dcgif=enabled -Drsvg=enabled ", 1),
+		"nsgif off":         strings.Replace(containerfile, "-Dnsgif=true", "-Dnsgif=false", 1),
+		"ppm on":            strings.Replace(containerfile, "-Dppm=false ", "", 1),
+		"static":            strings.Replace(containerfile, "--default-library=shared", "--default-library=static", 1),
+		"no stage":          strings.Replace(containerfile, "AS libvips-seerr\n", "AS libvips-build\n", 1),
+		"meson setup twice": strings.Replace(containerfile, "FROM libvips-deps AS libvips-seerr\n", "FROM libvips-deps AS libvips-seerr\nRUN python3 /opt/meson/meson.py setup /tmp/x /src/x\n", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if mutant == containerfile {
+				t.Fatal("the mutant is the Containerfile unchanged: its edit no longer applies")
+			}
+			if len(libvipsOptionProblems(mutant)) == 0 {
+				t.Error("passes a stage with " + name)
+			}
+		})
+	}
+}
+
+// glibPackages are the pkg-config packages of GLib, which libvips.so.42
+// holds: no pkg-config file of the libvips carrier may require one, or a
+// consumer's build would link a GLib of its own beside it.
+var glibPackages = []string{"glib-2.0", "gobject-2.0", "gio-2.0", "gmodule-2.0", "gmodule-no-export-2.0", "gthread-2.0"}
+
+// libvipsPkgConfigProblems reports a libvips-seerr stage that does not copy
+// build/libvips/ in, and each of pcs, the pkg-config files that directory
+// holds by name, that is not vips.pc.in, vips-cpp.pc.in and glib-2.0.pc.in
+// exactly; that does not set prefix from ${pcfiledir}; that requires any
+// package but vips, or vips from any file but vips-cpp's; whose Libs is
+// not its own library alone; or, for glib-2.0.pc.in, whose Libs names any
+// library at all.
+func libvipsPkgConfigProblems(containerfile string, pcs map[string]string) []string {
+	var problems []string
+	all := stages(containerfile)
+	at := slices.IndexFunc(all, func(s stage) bool { return s.name == "libvips-seerr" })
+	if at < 0 || !slices.Contains(all[at].lines, "COPY build/libvips/ /tmp/pkgconfig/") {
+		problems = append(problems, "the libvips-seerr stage does not COPY build/libvips/ /tmp/pkgconfig/")
+	}
+	want := map[string]struct{ requires, libs string }{
+		"vips.pc.in":     {"", "-L${libdir} -lvips"},
+		"vips-cpp.pc.in": {"vips", "-L${libdir} -lvips-cpp"},
+		"glib-2.0.pc.in": {"", ""},
+	}
+	if got, names := slices.Sorted(maps.Keys(pcs)), slices.Sorted(maps.Keys(want)); !slices.Equal(got, names) {
+		problems = append(problems, fmt.Sprintf("build/libvips/ holds %q, not %q", got, names))
+	}
+	for _, name := range slices.Sorted(maps.Keys(pcs)) {
+		w, known := want[name]
+		if !known {
+			continue
+		}
+		fields := map[string]string{}
+		for line := range strings.Lines(pcs[name]) {
+			line = strings.TrimSpace(line)
+			if key, value, ok := strings.Cut(line, ":"); ok && !strings.Contains(key, "=") && !strings.HasPrefix(line, "#") {
+				fields[key] = strings.TrimSpace(value)
+			}
+		}
+		if !strings.Contains(pcs[name], "\nprefix=${pcfiledir}/../..\n") {
+			problems = append(problems, fmt.Sprintf("build/libvips/%s does not set prefix=${pcfiledir}/../..", name))
+		}
+		for _, key := range []string{"Requires", "Requires.private"} {
+			for _, required := range strings.FieldsFunc(fields[key], func(r rune) bool { return r == ',' || r == ' ' }) {
+				if slices.Contains(glibPackages, required) {
+					problems = append(problems, fmt.Sprintf("build/libvips/%s's %s names %s, which libvips.so.42 holds", name, key, required))
+				}
+			}
+		}
+		if fields["Requires"] != w.requires || fields["Requires.private"] != "" {
+			problems = append(problems, fmt.Sprintf("build/libvips/%s requires %q and privately %q, not %q alone", name, fields["Requires"], fields["Requires.private"], w.requires))
+		}
+		if libs, ok := fields["Libs"]; !ok || libs != w.libs || fields["Libs.private"] != "" {
+			problems = append(problems, fmt.Sprintf("build/libvips/%s's Libs are %q and privately %q, not %q alone", name, libs, fields["Libs.private"], w.libs))
+		}
+		if name == "glib-2.0.pc.in" && strings.Contains(fields["Libs"]+" "+fields["Libs.private"], "-l") {
+			problems = append(problems, "build/libvips/glib-2.0.pc.in links a library: GLib's code is libvips.so.42's")
+		}
+	}
+	return problems
+}
+
+// TestLibvipsPkgConfig checks libvipsPkgConfigProblems against the
+// Containerfile and build/libvips/, and against each written in a way it
+// refuses.
+func TestLibvipsPkgConfig(t *testing.T) {
+	t.Parallel()
+	containerfile := read(t, "../Containerfile")
+	entries, err := os.ReadDir("libvips")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pcs := map[string]string{}
+	for _, e := range entries {
+		pcs[e.Name()] = read(t, filepath.Join("libvips", e.Name()))
+	}
+	for _, problem := range libvipsPkgConfigProblems(containerfile, pcs) {
+		t.Error(problem)
+	}
+	edit := func(name, old, replacement string) map[string]string {
+		mutant := maps.Clone(pcs)
+		mutant[name] = strings.Replace(mutant[name], old, replacement, 1)
+		return mutant
+	}
+	for name, mutant := range map[string]struct {
+		containerfile string
+		pcs           map[string]string
+	}{
+		"vips requires glib":        {containerfile, edit("vips.pc.in", "Libs:", "Requires: glib-2.0\nLibs:")},
+		"vips-cpp requires gobject": {containerfile, edit("vips-cpp.pc.in", "Requires: vips", "Requires: vips, gobject-2.0")},
+		"a private glib":            {containerfile, edit("vips.pc.in", "Libs:", "Requires.private: gio-2.0\nLibs:")},
+		"glib links a library":      {containerfile, edit("glib-2.0.pc.in", "Libs:", "Libs: -lglib-2.0")},
+		"glib links privately":      {containerfile, edit("glib-2.0.pc.in", "Libs:", "Libs.private: -lglib-2.0\nLibs:")},
+		"vips-cpp links glib":       {containerfile, edit("vips-cpp.pc.in", "-lvips-cpp", "-lvips-cpp -lglib-2.0")},
+		"a fixed prefix":            {containerfile, edit("vips.pc.in", "prefix=${pcfiledir}/../..", "prefix=/usr/local")},
+		"no glib-2.0.pc": {containerfile, func() map[string]string {
+			m := maps.Clone(pcs)
+			delete(m, "glib-2.0.pc.in")
+			return m
+		}()},
+		"not copied in": {strings.Replace(containerfile, "COPY build/libvips/ /tmp/pkgconfig/", "", 1), pcs},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if mutant.containerfile == containerfile && maps.Equal(mutant.pcs, pcs) {
+				t.Fatal("the mutant is unchanged: its edit no longer applies")
+			}
+			if len(libvipsPkgConfigProblems(mutant.containerfile, mutant.pcs)) == 0 {
+				t.Error("passes " + name)
 			}
 		})
 	}

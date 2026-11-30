@@ -46,7 +46,7 @@ this project's one record of LLM involvement.
   Containerfile stage that builds the carrier, then the variant's own build
   arguments, `KEY=value`, unquoted, with no comment after a value.
   `internal/variant` refuses any other shape; a `PACKAGE` that is not one
-  of `variant.Packages` (ffmpeg, mediainfo, unrar), so a new package is a
+  of `variant.Packages` (ffmpeg, libvips, mediainfo, unrar), so a new package is a
   code change; and any key that no stage declares as an `ARG`, that is one
   of the Containerfile's pins (an `ARG` with a default), that the build
   sets, or that BuildKit reads undeclared (`BUILDKIT_*`, `*_PROXY`).
@@ -73,8 +73,12 @@ this project's one record of LLM involvement.
 - **Every ELF file a carrier holds passes check-elf.** Position-independent,
   bound at load, with RELRO, and needing no library that any consumer's
   runtime does not ship: Bazarr's Python 3.13, SABnzbd's and Calibre's
-  Python 3.15, and the ASP.NET Core runtime Sonarr, Radarr and Lidarr run
-  on. Each tree comes from that runtime image's `/usr/lib`, in the
+  Python 3.15, the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on,
+  and Seerr's Node 22, which `libvips:seerr`'s libraries are for. A
+  library the carrier ships itself, in its own `/lib`, needs no runtime
+  to ship it: a tool's stage passes check-elf the
+  root it stages the carrier under, as a third argument. Each tree comes
+  from that runtime image's `/usr/lib`, in the
   `check-elf` stage, which a tool's stage copies in after its build, so a
   runtime bump or an edit to the check reruns the checks and never a
   build. A consumer whose runtime moves to a release this repository does
@@ -197,7 +201,16 @@ be English: short sentences, exact names, no generalisations.
   that builds ffprobe alone, as ffmpeg-servarr's does, passes `ffprobe`:
   ffprobe prints the lists, and no ffmpeg may be beside it. A change
   to an ffmpeg variant's lists, or a new FFmpeg, fails the build with the
-  diff; read each line, then apply it to the `.expect`. A mediainfo variant's stage runs
+  diff; read each line, then apply it to the `.expect`. A libvips
+  variant's stage runs `build/check-libvips.sh`: what `vips --vips-config`
+  prints, and the loaders and savers `vips -l foreign` lists, by class and
+  nickname, must equal `variants/<variant>.expect`, and a difference fails
+  the build with the diff, read as an ffmpeg one is. Its stage also loads
+  the carrier's `/lib`, copied to a directory no loader searches, under
+  the Node 22 runtime tree's own loader and libraries, and fails unless
+  every library comes from that directory or that tree, once each: the
+  carrier's `/lib` holds libvips and the DHI shared libraries it loads,
+  and a consumer copies all of it. A mediainfo variant's stage runs
   `build/check-mediainfo.sh`: mediainfo must name the pinned MediaInfoLib,
   and libmediainfo.so.0 must load through ctypes and report the same, and
   both must read a WAV file the check writes, its format and audio track.

@@ -1,0 +1,10 @@
+
+Relocation section '.rela.text' at offset 0x1670 contains 3 entries:
+    Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+0000000000000012  0000001700000004 R_X86_64_PLT32         0000000000000000 free - 4
+0000000000000020  0000001800000009 R_X86_64_GOTPCREL      0000000000000000 stderr - 4
+0000000000000029  0000000600000002 R_X86_64_PC32          0000000000000020 .rodata - 4
+
+Relocation section '.rela.debug_info' at offset 0x2000 contains 1 entry:
+    Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+0000000000000008  0000000a0000000a R_X86_64_32            0000000000000000 .debug_abbrev + 0
