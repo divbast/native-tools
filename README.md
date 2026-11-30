@@ -26,7 +26,7 @@ against, and no program.
 | `ghcr.io/divbast/ffmpeg:lidarr` | `ffmpeg` and `ffprobe`, side by side in `/bin`, with LAME, Ogg, Opus and Vorbis linked in; FFmpeg's licence under `/doc/ffmpeg/`, and the notice of each of those libraries under `/doc/mp3lame/`, `/doc/ogg/`, `/doc/opus/` and `/doc/vorbis/` | Lidarr is planned |
 | `ghcr.io/divbast/ffmpeg:servarr` | `ffprobe` alone, in `/bin`, with dav1d linked in and two patches to FFmpeg applied; FFmpeg's licence and the patches under `/doc/ffmpeg/` (`/doc/ffmpeg/patches/`), and dav1d's licence under `/doc/dav1d/` | Sonarr and Radarr are planned |
 | `ghcr.io/divbast/mediainfo:latest` | the `mediainfo` program in `/bin`, `libmediainfo.so.0` in `/lib`, and the licences of MediaInfo, MediaInfoLib, ZenLib and the code MediaInfoLib bundles under `/doc/mediainfo/` | Bazarr |
-| `ghcr.io/divbast/libvips:seerr` | `libvips.so.42` and `libvips-cpp.so.42` in `/lib`, with the links `libvips.so` and `libvips-cpp.so`, and the image libraries Seerr's image optimiser reaches linked in; the headers of libvips and GLib under `/include/`; `vips.pc`, `vips-cpp.pc` and `glib-2.0.pc` in `/lib/pkgconfig/`; and the licence files of libvips and of each library linked in under `/doc/libvips/` | Seerr is planned |
+| `ghcr.io/divbast/libvips:seerr` | `libvips.so.42` and `libvips-cpp.so.42` in `/lib`, with the links `libvips.so` and `libvips-cpp.so`, and the shared image libraries libvips loads, DHI's libtiff, libpng, libjpeg-turbo, expat, Lerc, libwebp, libwebpmux, libwebpdemux, libsharpyuv, jbig, libdeflate and liblzma, each with its soname link, also in `/lib`; the other image libraries Seerr's image optimiser reaches linked into `libvips.so.42`; the headers of libvips and GLib under `/include/`; `vips.pc`, `vips-cpp.pc` and `glib-2.0.pc` in `/lib/pkgconfig/`; and the licence files of libvips and of each library linked in under `/doc/libvips/` | Seerr is planned |
 | `:<tag>-amd64`, `:<tag>-arm64` | what each publish pushes first, to make the index above from | no one: not for use |
 | `:<tag>-staging` | the index each publish attests and verifies before it moves `:<tag>` to it | no one: not for use |
 
@@ -90,9 +90,15 @@ and gives their functions to `libvips-cpp.so.42` and to sharp: so no
 sharp's build also asks pkg-config for `glib-2.0`, for GLib's headers:
 the carrier's `glib-2.0.pc` gives the headers under `/include/` and no
 library.
-`libvips-cpp.so.42` finds `libvips.so.42` in its own directory. The
-runtime needs `/lib/` and `/doc/libvips/`, not `/include/` or
-`/lib/pkgconfig/`.
+`/lib` holds libvips and the shared image libraries it loads, so an app
+copies the whole of `/lib`, every `*.so*` file and link in it, never the
+two libvips files alone. `libvips.so.42` needs every one of them and
+finds each in its own directory, through `RUNPATH $ORIGIN`, so `/lib` can
+sit in any directory, `/usr/local/lib/libvips/` for example, without
+`LD_LIBRARY_PATH`: libtiff's and libwebp's own needs are met by the
+copies `libvips.so.42` already loaded. `libvips-cpp.so.42` finds
+`libvips.so.42` the same way. The runtime needs `/lib/` and
+`/doc/libvips/`, not `/include/` or `/lib/pkgconfig/`.
 
 The digest is the tag's index, which covers both architectures. Before the
 image builds, the app's CI runs `divbast-verify-images`
@@ -144,8 +150,9 @@ each by the commit of libvips it was built from; one for each library
 built from source, libexif, cgif, libimagequant, libheif, highway,
 util-linux (its libmount and libblkid), libselinux and dav1d, each by its purl, or
 dav1d by its CPE, and its commit; and one for each DHI package that an
-archive linked in comes from, or that GLib's headers under `/include/`
-come from, by its `pkg:deb/dhi` purl and the SHA-256 of its `.deb`. The
+archive linked in comes from, that a shared library in `/lib` comes
+from, or that GLib's headers under `/include/` come from, by its
+`pkg:deb/dhi` purl and the SHA-256 of its `.deb`. The
 build reads what is linked in from the linker's map of `libvips.so.42`,
 so a library that is pinned but takes no part in the link is not
 listed. In `ffmpeg:servarr`, the `ffmpeg` component
@@ -160,12 +167,15 @@ image using it does not ship. The runtimes checked are Bazarr's Python
 of Sonarr, Radarr and Lidarr, and the Node 22 runtime of Seerr. A
 library the carrier holds itself, as `libvips-cpp.so.42` needs
 `libvips.so.42`, needs no runtime to ship it. For `libvips:seerr` on
-arm64, `needs.txt` is:
+arm64, `needs.txt` has a line for each ELF file in `/lib`, among them:
 
 ```text
-/lib/libvips.so.42 libz.so.1 libstdc++.so.6 libm.so.6 libgcc_s.so.1 libc.so.6 ld-linux-aarch64.so.1
-/lib/libvips-cpp.so.42 libvips.so.42 libstdc++.so.6 libgcc_s.so.1 libc.so.6 ld-linux-aarch64.so.1
+/lib/libtiff.so.6.1.0 libwebp.so.7 libzstd.so.1 liblzma.so.5 libLerc.so.4 libjbig.so.0 libjpeg.so.62 libdeflate.so.0 libz.so.1 libm.so.6 libc.so.6 ld-linux-aarch64.so.1
+/lib/libvips.so.42 libtiff.so.6 libpng16.so.16 libjpeg.so.62 libexpat.so.1 libLerc.so.4 libwebp.so.7 libwebpmux.so.3 libwebpdemux.so.2 libsharpyuv.so.0 libjbig.so.0 libdeflate.so.0 liblzma.so.5 libz.so.1 libstdc++.so.6 libm.so.6 libgcc_s.so.1 libc.so.6 ld-linux-aarch64.so.1
 ```
+
+libzstd, which libtiff needs, comes from the runtime: every runtime
+checked ships it.
 
 The licence notices the tool's licence requires sit under `/doc/<package>/`.
 In `libvips:seerr`, `/doc/libvips/<name>/` holds each library's: for
@@ -262,7 +272,16 @@ file, and these run for each tool:
   `variants/libvips-seerr.expect`; on a difference, the build prints the
   diff. `vips --version` and libvips' `meson.build` must name the pinned
   release. The build fails when a library libvips links has no static
-  archive, unless it is glibc's, the C++ runtime's or zlib; when
+  archive, unless it is glibc's, the C++ runtime's, zlib, or one of those
+  it links shared; when the link takes a static archive of one of those;
+  when the shared libraries `libvips.so.42` needs, followed through their
+  own needs, are not exactly those `/lib` ships and the runtime does not;
+  when the carrier's `/lib`, copied to `/usr/local/lib/libvips/` and run
+  under the Node 22 runtime's own loader and libraries with no
+  `LD_LIBRARY_PATH`, cannot load `libvips.so.42` and turn a TIFF, a PNG
+  and a JPEG into WebP and a WebP into PNG, maps a library from anywhere
+  else, leaves a library of `/lib` unmapped, or maps one library twice;
+  when
   `libvips-cpp.so.42` defines a GLib, GObject or GIO symbol, holds their
   code, or calls one of their functions that `libvips.so.42` does not
   export; when `libvips.so.42` exports a symbol of any other library
@@ -354,14 +373,20 @@ Each build includes what its app uses and leaves out the rest:
   built; PPM, Analyze and Radiance are off. Every other optional library
   is off, SVG, PDF, JPEG XL, JPEG 2000, OpenEXR, OpenSlide, ImageMagick
   and text rendering among them. JPEG is DHI's libjpeg-turbo, not
-  mozjpeg. Every library links into `libvips.so.42` statically: DHI's
-  static archives, and libexif, cgif, libimagequant, libheif, dav1d,
-  highway, util-linux's libmount and libblkid, and libselinux built from
-  source: highway, libmount and libblkid because DHI's packages of them
-  have no static archive, and libselinux because DHI's static archive of
-  it is not position-independent code. Of
-  the libraries outside glibc it needs only zlib, from the runtime, and
-  the C++ runtime.
+  mozjpeg. DHI's static archives of libtiff, libpng, libjpeg-turbo,
+  expat and Lerc are not position-independent code on amd64, so those
+  link shared, from DHI's runtime packages, and ship in `/lib`, with what
+  libtiff needs beside them: libwebp, with libsharpyuv, libwebpmux and
+  libwebpdemux, which libvips then links shared too, so that no library
+  is in the process twice, and jbig, libdeflate and liblzma. Every other
+  library links into `libvips.so.42` statically: DHI's static archives
+  of GLib, lcms2, PCRE2, libffi and sysprof, and libexif, cgif,
+  libimagequant, libheif, dav1d, highway, util-linux's libmount and
+  libblkid, and libselinux built from source: highway, libmount and
+  libblkid because DHI's packages of them have no static archive, and
+  libselinux because DHI's static archive of it is not
+  position-independent code. Outside `/lib` it needs only zlib, libzstd
+  and the C and C++ runtimes, from the runtime.
 - **mediainfo:latest** is built without libcurl, so it reads local files
   only and takes no URL, and without libmms and graphviz. Nothing is
   loaded at run time, and its build fails if either file imports `dlopen`.

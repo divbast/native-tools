@@ -205,7 +205,12 @@ be English: short sentences, exact names, no generalisations.
   variant's stage runs `build/check-libvips.sh`: what `vips --vips-config`
   prints, and the loaders and savers `vips -l foreign` lists, by class and
   nickname, must equal `variants/<variant>.expect`, and a difference fails
-  the build with the diff, read as an ffmpeg one is. A mediainfo variant's stage runs
+  the build with the diff, read as an ffmpeg one is. Its stage also loads
+  the carrier's `/lib`, copied to a directory no loader searches, under
+  the Node 22 runtime tree's own loader and libraries, and fails unless
+  every library comes from that directory or that tree, once each: the
+  carrier's `/lib` holds libvips and the DHI shared libraries it loads,
+  and a consumer copies all of it. A mediainfo variant's stage runs
   `build/check-mediainfo.sh`: mediainfo must name the pinned MediaInfoLib,
   and libmediainfo.so.0 must load through ctypes and report the same, and
   both must read a WAV file the check writes, its format and audio track.
