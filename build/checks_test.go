@@ -125,7 +125,7 @@ var glibc = []string{"libc.so.6", "libm.so.6"}
 
 func TestCheckELF(t *testing.T) {
 	t.Parallel()
-	every := map[string][]string{"python3.13": glibc, "python3.15": glibc, "aspnetcore": glibc}
+	every := map[string][]string{"aspnetcore": glibc, "node22": glibc, "python3.13": glibc, "python3.15": glibc}
 
 	tests := []struct {
 		name string
@@ -136,8 +136,14 @@ func TestCheckELF(t *testing.T) {
 		trees map[string][]string
 		// noTrees points RUNTIMES at a directory that holds no tree.
 		noTrees bool
+		// carrierLibs are the files of the carrier's own lib directory, which
+		// check-elf takes as a third argument when the field is set.
+		carrierLibs []string
 		// edit rewrites the binary's -d answer, old to new, once.
 		edit [2]string
+		// wantNeeds is the library list stdout must end with, when it is not
+		// the hardened case's.
+		wantNeeds string
 		// want holds one string per ERROR line the script must print. Empty
 		// means it passes.
 		want []string
@@ -148,38 +154,46 @@ func TestCheckELF(t *testing.T) {
 		{name: "no-relro", as: "norelro", trees: every, want: []string{"RELRO"}},
 		{
 			name: "needs-what-one-runtime-lacks", as: "hardened",
-			trees: map[string][]string{"python3.13": glibc, "python3.15": glibc, "aspnetcore": {"libc.so.6"}},
+			trees: map[string][]string{"aspnetcore": {"libc.so.6"}, "node22": glibc, "python3.13": glibc, "python3.15": glibc},
 			want:  []string{"libm.so.6, which the aspnetcore runtime does not ship"},
+		},
+		// Node 22's runtime is one of the trees: a library the other three
+		// ship and it does not is a fault.
+		{
+			name: "needs-what-node22-lacks", as: "hardened",
+			trees: map[string][]string{"aspnetcore": glibc, "node22": {"libc.so.6"}, "python3.13": glibc, "python3.15": glibc},
+			want:  []string{"libm.so.6, which the node22 runtime does not ship"},
 		},
 		{
 			name: "needs-what-no-runtime-ships", as: "hardened", trees: every,
 			edit: [2]string{"Shared library: [libm.so.6]", "Shared library: [libavcodec.so.62]"},
 			want: []string{
 				"libavcodec.so.62, which the aspnetcore runtime does not ship",
+				"libavcodec.so.62, which the node22 runtime does not ship",
 				"libavcodec.so.62, which the python3.13 runtime does not ship",
 				"libavcodec.so.62, which the python3.15 runtime does not ship",
 			},
 		},
-		{name: "no-runtime", as: "hardened", noTrees: true, want: []string{"python3.13, python3.15 and aspnetcore"}},
-		// The three consumers' trees exactly: one left out would go
+		{name: "no-runtime", as: "hardened", noTrees: true, want: []string{"aspnetcore, node22, python3.13 and python3.15"}},
+		// The four consumers' trees exactly: one left out would go
 		// unchecked, and one more is a tree no consumer runs on.
 		{
-			name: "a-runtime-missing", as: "hardened", trees: map[string][]string{"python3.13": glibc, "python3.15": glibc},
-			want: []string{"python3.13, python3.15 and aspnetcore"},
+			name: "a-runtime-missing", as: "hardened", trees: map[string][]string{"aspnetcore": glibc, "python3.13": glibc, "python3.15": glibc},
+			want: []string{"aspnetcore, node22, python3.13 and python3.15"},
 		},
 		{
-			name: "a-runtime-more", as: "hardened", trees: map[string][]string{"python3.13": glibc, "python3.15": glibc, "aspnetcore": glibc, "python3.12": glibc},
-			want: []string{"python3.13, python3.15 and aspnetcore"},
+			name: "a-runtime-more", as: "hardened", trees: map[string][]string{"aspnetcore": glibc, "node22": glibc, "python3.12": glibc, "python3.13": glibc, "python3.15": glibc},
+			want: []string{"aspnetcore, node22, python3.13 and python3.15"},
 		},
 		// A library counts only in usr/lib or usr/lib/<triplet>, where the
 		// loader looks, and only by its exact name.
 		{
 			name: "a-library-in-usr-lib", as: "hardened",
-			trees: map[string][]string{"python3.13": {"usr/lib/libc.so.6", "usr/lib/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc},
+			trees: map[string][]string{"python3.13": {"usr/lib/libc.so.6", "usr/lib/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc, "node22": glibc},
 		},
 		{
 			name: "a-library-deeper-down", as: "hardened",
-			trees: map[string][]string{"python3.13": {"libc.so.6", "usr/lib/python3.13/lib-dynload/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc},
+			trees: map[string][]string{"python3.13": {"libc.so.6", "usr/lib/python3.13/lib-dynload/libm.so.6"}, "python3.15": glibc, "aspnetcore": glibc, "node22": glibc},
 			want:  []string{"libm.so.6, which the python3.13 runtime does not ship"},
 		},
 		{
@@ -187,8 +201,37 @@ func TestCheckELF(t *testing.T) {
 			edit: [2]string{"Shared library: [libm.so.6]", "Shared library: [lib?.so.6]"},
 			want: []string{
 				"lib?.so.6, which the aspnetcore runtime does not ship",
+				"lib?.so.6, which the node22 runtime does not ship",
 				"lib?.so.6, which the python3.13 runtime does not ship",
 				"lib?.so.6, which the python3.15 runtime does not ship",
+			},
+		},
+		// A library the carrier holds itself, in its own lib directory, needs
+		// no runtime to ship it, and only when the carrier root is given.
+		{
+			name: "a-library-the-carrier-holds", as: "hardened", trees: every,
+			edit:        [2]string{"Shared library: [libm.so.6]", "Shared library: [libvips.so.42]"},
+			carrierLibs: []string{"libvips.so.42"}, wantNeeds: "libvips.so.42 libc.so.6",
+		},
+		{
+			name: "a-library-the-carrier-lacks", as: "hardened", trees: every,
+			edit:        [2]string{"Shared library: [libm.so.6]", "Shared library: [libvips.so.42]"},
+			carrierLibs: []string{"libvips.so.8"},
+			want: []string{
+				"libvips.so.42, which the aspnetcore runtime does not ship",
+				"libvips.so.42, which the node22 runtime does not ship",
+				"libvips.so.42, which the python3.13 runtime does not ship",
+				"libvips.so.42, which the python3.15 runtime does not ship",
+			},
+		},
+		{
+			name: "a-library-the-carrier-holds-without-its-root", as: "hardened", trees: every,
+			edit: [2]string{"Shared library: [libm.so.6]", "Shared library: [libvips.so.42]"},
+			want: []string{
+				"libvips.so.42, which the aspnetcore runtime does not ship",
+				"libvips.so.42, which the node22 runtime does not ship",
+				"libvips.so.42, which the python3.13 runtime does not ship",
+				"libvips.so.42, which the python3.15 runtime does not ship",
 			},
 		},
 		{name: "relative-carrier-path", as: "hardened", trees: every, args: []string{"", "bin/ffmpeg"}, want: []string{"bin/ffmpeg"}},
@@ -226,6 +269,13 @@ func TestCheckELF(t *testing.T) {
 					args[0] = bin
 				}
 			}
+			if tt.carrierLibs != nil {
+				carrier := t.TempDir()
+				for _, lib := range tt.carrierLibs {
+					write(t, filepath.Join(carrier, "lib", lib), "")
+				}
+				args = append(args, carrier)
+			}
 			root := runtimes(t, tt.trees)
 			if tt.noTrees {
 				root = t.TempDir()
@@ -236,7 +286,11 @@ func TestCheckELF(t *testing.T) {
 				if r.code != 0 {
 					t.Fatalf("check-elf exited %d:\n%s", r.code, r.stderr)
 				}
-				if want := "/bin/ffmpeg libm.so.6 libc.so.6\n"; r.stdout != want {
+				want := "/bin/ffmpeg libm.so.6 libc.so.6\n"
+				if tt.wantNeeds != "" {
+					want = "/bin/ffmpeg " + tt.wantNeeds + "\n"
+				}
+				if r.stdout != want {
 					t.Errorf("stdout = %q, want %q, the line needs.txt takes", r.stdout, want)
 				}
 				return

@@ -198,6 +198,7 @@ var runtimeTrees = map[string]string{
 	"python3.13": "RUNTIME_PYTHON313",
 	"python3.15": "RUNTIME_PYTHON315",
 	"aspnetcore": "RUNTIME_ASPNETCORE",
+	"node22":     "RUNTIME_NODE22",
 }
 
 // TestCheckELFStageHoldsEveryRuntimeTree checks that the Containerfile's

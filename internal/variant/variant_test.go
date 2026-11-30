@@ -145,6 +145,23 @@ func TestParseRefuses(t *testing.T) {
 	}
 }
 
+// TestPackagesLibvips accepts libvips as a package, and refuses a name
+// that only starts like it, with the message any unknown package gets.
+func TestPackagesLibvips(t *testing.T) {
+	t.Parallel()
+	got, err := variant.Parse("variants/libvips-seerr.env", "libvips-seerr", []byte("PACKAGE=libvips\nTAG=seerr\nTARGET=libvips-carrier\n"), inputs)
+	if err != nil {
+		t.Fatalf("Parse(PACKAGE=libvips) error = %v, want none", err)
+	}
+	if got.Package != "libvips" || got.Tag != "seerr" {
+		t.Errorf("Parse(PACKAGE=libvips) = %+v, want package libvips, tag seerr", got)
+	}
+	_, err = variant.Parse("variants/libvipsx-seerr.env", "libvipsx-seerr", []byte("PACKAGE=libvipsx\nTAG=seerr\nTARGET=libvips-carrier\n"), inputs)
+	if !errors.Is(err, variant.ErrValue) || !strings.Contains(err.Error(), "variants/libvipsx-seerr.env:1: PACKAGE") {
+		t.Errorf("Parse(PACKAGE=libvipsx) error = %v, want ErrValue naming :1: PACKAGE", err)
+	}
+}
+
 func reflectZero(v *variant.Variant) bool {
 	return v.Name == "" && v.Package == "" && v.Tag == "" && v.Target == "" && len(v.BuildArgs()) == 0
 }

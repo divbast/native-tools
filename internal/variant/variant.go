@@ -122,7 +122,7 @@ var reserved = []string{
 // Packages are the images this repository publishes to,
 // ghcr.io/divbast/<package>. Another is a change here, never a variant's
 // file alone.
-var Packages = []string{"ffmpeg", "mediainfo", "unrar"}
+var Packages = []string{"ffmpeg", "libvips", "mediainfo", "unrar"}
 
 // Inputs are what a Containerfile says of its build arguments.
 type Inputs struct {

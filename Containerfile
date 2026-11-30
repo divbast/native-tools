@@ -53,7 +53,8 @@
 ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:4faac7ac990d828d0903e3045b8b4a76acc8823d8484f6c086ae6e4cb061ed77
 # The runtime of each image that copies a tool from here, the newest of
 # each consumer's: Bazarr's Python 3.13, SABnzbd's and Calibre's Python
-# 3.15, and the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on.
+# 3.15, the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on, and the
+# Node 22 runtime Seerr runs on.
 # Nothing is built on them: check-elf reads their trees, so that no binary
 # needs a library one of them does not ship. So their stages, named
 # runtime-*, which only the check-elf stage may read, are in no variant's
@@ -62,6 +63,7 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:4faac7ac990d828d09
 ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:0a2adb09556ce899dd34c7294b312381163ab72ba9fabc848e7236854f0a7954
 ARG RUNTIME_PYTHON315=dhi.io/python:3.15.2-debian13@sha256:e8b42dfa624fca10140536ae2244c711c772f8fd03ee2f860bfb482299a05f1d
 ARG RUNTIME_ASPNETCORE=dhi.io/aspnetcore:10.0.15-debian13@sha256:0f83acf55ac7499c9b46111fac6f8753ffdfec5809e115154866b9ec5311492a
+ARG RUNTIME_NODE22=dhi.io/node:22.23.5-debian13@sha256:ada4fa015d781be8258779c4dc8705c67894fed1c18ab3e33d615d3c14a40a45
 
 # unrar's source, as RARLAB names its tarball, which is a counter, not
 # unrar's version: the version is in the source's version.hpp. Renovate
@@ -126,6 +128,7 @@ ARG MEDIAINFO_COMMIT=f057dd3649bc8692a83863b67770e22c9b9dd81a
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_PYTHON315} AS runtime-python315
 FROM ${RUNTIME_ASPNETCORE} AS runtime-aspnetcore
+FROM ${RUNTIME_NODE22} AS runtime-node22
 
 # The tools every build stage below uses, from DHI's own repository alone:
 # Debian's sources are deleted first, so apt takes nothing DHI does not
@@ -157,6 +160,7 @@ FROM scratch AS check-elf
 COPY --from=runtime-python313 /usr/lib /runtimes/python3.13/usr/lib
 COPY --from=runtime-python315 /usr/lib /runtimes/python3.15/usr/lib
 COPY --from=runtime-aspnetcore /usr/lib /runtimes/aspnetcore/usr/lib
+COPY --from=runtime-node22 /usr/lib /runtimes/node22/usr/lib
 COPY --chmod=0755 build/check-elf.sh /usr/local/bin/check-elf
 
 # unrar, RARLAB's own, built from the tarball held to its sha256, with a

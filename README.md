@@ -121,8 +121,8 @@ Besides the tool's files, every carrier holds three records under
 Every ELF file in a carrier is position-independent, bound at load, has a
 read-only relocation table, and needs no library that the runtime of an
 image using it does not ship. The runtimes checked are Bazarr's Python
-3.13, the Python 3.15 of SABnzbd and Calibre, and the ASP.NET Core runtime
-of Sonarr, Radarr and Lidarr.
+3.13, the Python 3.15 of SABnzbd and Calibre, the ASP.NET Core runtime
+of Sonarr, Radarr and Lidarr, and the Node 22 runtime of Seerr.
 
 The licence notices the tool's licence requires sit under `/doc/<package>/`.
 The SBOM names each licence by its SPDX identifier where there is one, and
@@ -155,8 +155,8 @@ the files they copy in. So a change moves only the variants whose build
 reads it: a change to unrar's stage moves unrar's variants and no other,
 and a comment moves none.
 
-The three runtime images (`RUNTIME_PYTHON313`, `RUNTIME_PYTHON315`,
-`RUNTIME_ASPNETCORE`) are in no recipe. They only give `check-elf` the
+The four runtime images (`RUNTIME_PYTHON313`, `RUNTIME_PYTHON315`,
+`RUNTIME_ASPNETCORE`, `RUNTIME_NODE22`) are in no recipe. They only give `check-elf` the
 libraries each consumer ships, and nothing is built on them. So a runtime
 bump runs the checks again on its pull request and on main, and publishes
 nothing. A manual run of `build` publishes every variant at once.

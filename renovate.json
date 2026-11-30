@@ -184,6 +184,12 @@
       "matchDepNames": ["dhi.io/aspnetcore"],
       "matchCurrentValue": "/^10\\./",
       "allowedVersions": "<11"
+    },
+    {
+      "description": "Seerr runs on DHI's Node 22 (its stable release's engines.node). Lift with Seerr's own hold.",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["dhi.io/node"],
+      "allowedVersions": "<23"
     }
   ]
 }

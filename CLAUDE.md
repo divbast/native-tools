@@ -46,7 +46,7 @@ this project's one record of LLM involvement.
   Containerfile stage that builds the carrier, then the variant's own build
   arguments, `KEY=value`, unquoted, with no comment after a value.
   `internal/variant` refuses any other shape; a `PACKAGE` that is not one
-  of `variant.Packages` (ffmpeg, mediainfo, unrar), so a new package is a
+  of `variant.Packages` (ffmpeg, libvips, mediainfo, unrar), so a new package is a
   code change; and any key that no stage declares as an `ARG`, that is one
   of the Containerfile's pins (an `ARG` with a default), that the build
   sets, or that BuildKit reads undeclared (`BUILDKIT_*`, `*_PROXY`).
@@ -73,8 +73,11 @@ this project's one record of LLM involvement.
 - **Every ELF file a carrier holds passes check-elf.** Position-independent,
   bound at load, with RELRO, and needing no library that any consumer's
   runtime does not ship: Bazarr's Python 3.13, SABnzbd's and Calibre's
-  Python 3.15, and the ASP.NET Core runtime Sonarr, Radarr and Lidarr run
-  on. Each tree comes from that runtime image's `/usr/lib`, in the
+  Python 3.15, the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on,
+  and Seerr's Node 22. A library the carrier ships itself, in its own
+  `/lib`, needs no runtime to ship it: a tool's stage passes check-elf the
+  root it stages the carrier under, as a third argument. Each tree comes
+  from that runtime image's `/usr/lib`, in the
   `check-elf` stage, which a tool's stage copies in after its build, so a
   runtime bump or an edit to the check reruns the checks and never a
   build. A consumer whose runtime moves to a release this repository does
