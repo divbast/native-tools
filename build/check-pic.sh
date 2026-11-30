@@ -2,20 +2,26 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-# check-pic MEMBERS: the check each archive member a shared object's link
-# takes must pass, run in a tool's stage on MEMBERS, a file of lines
+# check-pic MEMBERS: a check of the archive members a shared object's
+# link takes, run in a tool's stage on MEMBERS, a file of lines
 # ARCHIVE(MEMBER), as the "Archive member included" part of the link's
-# map lists them. Each member must be position-independent code: none of
-# its relocations, outside its debugging sections, may be of a type a
-# shared object cannot take, which code built without -fPIC carries. On
-# amd64 those are R_X86_64_32, R_X86_64_32S, R_X86_64_16, R_X86_64_8 and
-# R_X86_64_TPOFF32, thread-local storage in the local-exec model; on
-# arm64, R_AARCH64_ABS32, R_AARCH64_ABS16, the R_AARCH64_MOVW_UABS_* and
-# R_AARCH64_MOVW_SABS_* types and the R_AARCH64_TLSLE_* types, the
-# local-exec model again. amd64's linker refuses every one of them in a
-# shared object; arm64's takes the local-exec ones, and the library then
-# reads another module's thread-local storage when it is loaded late, as
-# Node loads sharp. So the check holds both architectures to the same rule.
+# map lists them. It catches two kinds of code built without -fPIC, by the
+# types of a member's relocations outside its debugging sections: absolute
+# relocations, R_X86_64_32, R_X86_64_32S, R_X86_64_16 and R_X86_64_8 on
+# amd64, and R_AARCH64_ABS32, R_AARCH64_ABS16 and the
+# R_AARCH64_MOVW_UABS_* and R_AARCH64_MOVW_SABS_* types on arm64; and
+# thread-local storage in the local-exec model, R_X86_64_TPOFF32 on amd64
+# and the R_AARCH64_TLSLE_* types on arm64. amd64's linker refuses all of
+# them in a shared object, but arm64's takes the local-exec ones, and the
+# library then reads another module's thread-local storage when it is
+# loaded late, as Node loads sharp: this check fails them on both.
+#
+# It does not see code built as a position-independent executable that
+# reaches a symbol another shared object defines PC-relatively, such as
+# R_X86_64_PC32 against stderr: the linker refuses that when it makes the
+# shared object, and -z text refuses a relocation that would need text
+# rewritten at load. Nor the initial-exec model of thread-local storage,
+# which the stage refuses by the DF_STATIC_TLS flag of what it links.
 #
 # On success it prints nothing. On failure it prints one ERROR line for
 # each member that fails, with each type it found, and for each line of

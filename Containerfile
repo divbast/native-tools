@@ -1425,8 +1425,12 @@ RUN fetch-commit https://github.com/libvips/libvips.git "${LIBVIPS_COMMIT}" "${L
 # libselinux for DHI's, whose archive is not position-independent code.
 # DHI's libselinux1-dev stays installed, pinned, as libgio-2.0-dev needs
 # it, and nothing links its archive.
+# LIBVIPS_SHARED names, once, each DHI library libvips links shared and the
+# carrier ships, which the steps below all read; libzstd, which libtiff
+# needs, links shared too, from the runtime.
 ENV PKG_CONFIG="pkg-config --static" \
-    PKG_CONFIG_LIBDIR=/opt/libvips-deps/lib/pkgconfig:/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+    PKG_CONFIG_LIBDIR=/opt/libvips-deps/lib/pkgconfig:/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig \
+    LIBVIPS_SHARED="tiff png16 jpeg expat Lerc webp webpmux webpdemux sharpyuv jbig deflate lzma"
 # Each library libvips links, as pkg-config gives it for a static link,
 # must be a static archive, in /opt/libvips-deps or from DHI's packages,
 # or else glibc's, the C++ runtime's or zlib, or one of the DHI libraries
@@ -1442,12 +1446,15 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
     while read -r name; do \
         case "${name}" in \
             c | m | pthread | dl | rt | atomic | stdc++ | z) continue ;; \
-            tiff | png16 | jpeg | expat | Lerc | webp | webpmux | webpdemux | sharpyuv | jbig | deflate | lzma | zstd) \
-                test -e "${lib}/lib${name}.so"; \
-                continue \
-                ;; \
             *) ;; \
         esac; \
+        if [[ " ${LIBVIPS_SHARED} zstd " == *" ${name} "* ]]; then \
+            if [[ ! -e "${lib}/lib${name}.so" ]]; then \
+                echo "libvips links -l${name} shared, and ${lib}/lib${name}.so is not there" >&2; \
+                exit 1; \
+            fi; \
+            continue; \
+        fi; \
         if [[ -f "/opt/libvips-deps/lib/lib${name}.a" ]]; then \
             echo "/opt/libvips-deps/lib/lib${name}.a" >>/tmp/archives; \
         elif [[ -f "${lib}/lib${name}.a" && ! -e "${lib}/lib${name}.so" ]]; then \
@@ -1469,15 +1476,19 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
 # libvips.so.42 and holds no copy of its own. libvips-cpp.so.42 finds
 # libvips.so.42 beside it, through RUNPATH $ORIGIN. Full RELRO, and no
 # text relocation. Each C++ link writes its linker map to /tmp/maps/, which
-# says which members of which archives went in. And each C++ link, that of
-# libvips.so.42 among them, needs every shared library the carrier ships,
-# whether or not it calls one itself: the loader then maps each from
-# libvips.so.42's own directory, through its RUNPATH $ORIGIN, before
+# says which members of which archives went in. And each C++ link, those
+# of libvips.so.42 and libvips-cpp.so.42 among them, needs every shared
+# library the carrier ships, since meson gives one link's flags to every
+# C++ link, whether or not it calls one itself: the loader then maps each
+# from libvips.so.42's own directory, through its RUNPATH $ORIGIN, before
 # libtiff's or libwebp's own needs are looked for, and those find the
 # copies already mapped by their names. DHI's libraries carry no RUNPATH
 # of their own, and stay as DHI built them.
 RUN --network=none install -d /tmp/maps; \
-    shipped=(-ltiff -lpng16 -ljpeg -lexpat -lLerc -lwebp -lwebpmux -lwebpdemux -lsharpyuv -ljbig -ldeflate -llzma); \
+    shipped=(); \
+    for name in ${LIBVIPS_SHARED}; do \
+        shipped+=("-l${name}"); \
+    done; \
     exclude=(); \
     while read -r archive; do \
         case "${archive##*/}" in \
@@ -1512,7 +1523,8 @@ RUN maps=(/tmp/maps/libvips.so.42.*.map); \
         exit 1; \
     fi; \
     rm /tmp/members; \
-    if grep -E '/lib(tiff|png16|jpeg|expat|Lerc|webp|webpmux|webpdemux|sharpyuv|jbig|deflate|lzma|zstd)\.a$' /tmp/linked >&2; then \
+    shared="${LIBVIPS_SHARED} zstd"; \
+    if grep -E "/lib(${shared// /|})\.a\$" /tmp/linked >&2; then \
         echo "libvips.so.42 links the archives above, of libraries it links shared: they would be in the process twice" >&2; \
         exit 1; \
     fi; \
@@ -1645,7 +1657,12 @@ COPY --from=check-elf / /
 # ships, each DHI's file as DHI built it, with its soname a link to it,
 # into /out/lib; /tmp/shipped lists each file DHI installed, for the SBOM.
 # They must be exactly the libraries libvips.so.42's link names above. Then
-# check-elf on each ELF file of /out/lib, with the carrier's root. One
+# check-elf on each ELF file of /out/lib, with the carrier's root, and
+# none may use thread-local storage in the initial-exec model, which takes
+# room the loader keeps for libraries loaded late, and fails when it runs
+# out: no DF_STATIC_TLS flag, which amd64's linker sets for it, and no
+# dynamic relocation of its types, R_X86_64_TPOFF64 or
+# R_AARCH64_TLS_TPREL64, since arm64's linker sets no flag. One
 # command a line, not joined by &&: bash ignores -e in a loop that is part
 # of an && list. /tmp/queue is a work list the loop reads while it appends
 # each library's own needs to it, which read takes up when it gets there
@@ -1665,7 +1682,10 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
             continue; \
         fi; \
         file=$(readlink -f "${lib}/${name}"); \
-        test -f "${file}"; \
+        if [[ ! -f "${file}" ]]; then \
+            echo "libvips needs ${name}, which neither every runtime nor ${lib} holds" >&2; \
+            exit 1; \
+        fi; \
         install -m 0644 "${file}" "/out/lib/${file##*/}"; \
         if [[ "${file##*/}" != "${name}" ]]; then \
             ln -s "${file##*/}" "/out/lib/${name}"; \
@@ -1674,26 +1694,40 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
         readelf -d "${file}" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' >>/tmp/queue; \
     done </tmp/queue; \
     sed 's|.*/||; s|\.so.*||' /tmp/shipped | sort >/tmp/shipped.names; \
-    printf '%s\n' libtiff libpng16 libjpeg libexpat libLerc libwebp libwebpmux libwebpdemux libsharpyuv libjbig libdeflate liblzma \
-        | sort | diff -u - /tmp/shipped.names; \
+    for name in ${LIBVIPS_SHARED}; do \
+        echo "lib${name}"; \
+    done | sort | diff -u - /tmp/shipped.names; \
     for file in /out/lib/*.so.*; do \
         if [[ ! -L "${file}" ]]; then \
             check-elf "${file}" "/lib/${file##*/}" /out >>/records/needs.txt; \
+            readelf -d "${file}" >/tmp/dynamic; \
+            readelf -rW "${file}" >/tmp/relocations; \
+            if grep -E '\(FLAGS\).*STATIC_TLS' /tmp/dynamic >&2 \
+                || grep -E 'R_X86_64_TPOFF(32|64)|R_AARCH64_TLS_TPREL' /tmp/relocations >&2; then \
+                echo "${file##*/} uses the initial-exec model of thread-local storage, above, which a library loaded late, as Node loads sharp, cannot count on" >&2; \
+                exit 1; \
+            fi; \
         fi; \
     done; \
-    rm /tmp/queue /tmp/shipped.names
+    rm /tmp/queue /tmp/shipped.names /tmp/dynamic /tmp/relocations
 # The carrier's /lib, where a consumer puts it, at a path no loader
 # searches, loads under the Node 22 runtime's own loader and libraries,
-# with nothing else: libvips-load opens libvips.so.42 there by its path,
-# as sharp's module does, and turns a JPEG-compressed TIFF, a PNG and a
-# JPEG into WebP, and a WebP into PNG, so libtiff, libjpeg, libpng and
-# libwebp all run. Each library the carrier ships must then be mapped,
-# from that directory, once, and every other from the runtime's tree, so
-# none is missing and none is in the process twice. The build image's own
-# libraries cannot stand in: a library mapped from anywhere else fails
-# the check.
-COPY build/libvips-load/libvips-load.c /tmp/libvips-load.c
-RUN gcc -O2 -fPIE -pie -Wl,-z,relro,-z,now -o /tmp/libvips-load /tmp/libvips-load.c; \
+# with nothing else, as sharp loads it: libvips-load opens a module built
+# as sharp's module is, with the flags the carrier's vips-cpp.pc gives and
+# a RUNPATH of that directory, by its path, after start-up, and the module
+# turns a JPEG-compressed TIFF, a PNG and a JPEG into WebP, and a WebP into
+# PNG, through libvips-cpp.so.42's vips::VImage, so libvips-cpp, libvips,
+# libtiff, libjpeg, libpng and libwebp all run. Each library the carrier
+# ships must then be mapped, from that directory, once, and every other
+# from the runtime's tree, so none is missing and none is in the process
+# twice. The build image's own libraries cannot stand in: a library mapped
+# from anywhere else fails the check.
+COPY build/libvips-load/ /tmp/libvips-load-src/
+RUN gcc -O2 -fPIE -pie -Wl,-z,relro,-z,now -o /tmp/libvips-load /tmp/libvips-load-src/libvips-load.c; \
+    pc=(env PKG_CONFIG_LIBDIR=/out/lib/pkgconfig PKG_CONFIG_PATH= pkg-config); \
+    read -r -a flags <<<"$("${pc[@]}" --cflags --libs vips-cpp)"; \
+    g++ -std=c++17 -O2 -fPIC -shared -Wl,-z,relro,-z,now,-z,text -Wl,-rpath,/usr/local/lib/libvips \
+        -o /tmp/libvips-module.so /tmp/libvips-load-src/module.cpp "${flags[@]}"; \
     install -d /usr/local/lib/libvips; \
     cp -R /out/lib/. /usr/local/lib/libvips/; \
     vips=(env LD_LIBRARY_PATH=/opt/libvips/lib /opt/libvips/bin/vips); \
@@ -1705,26 +1739,32 @@ RUN gcc -O2 -fPIE -pie -Wl,-z,relro,-z,now -o /tmp/libvips-load /tmp/libvips-loa
     node=/runtimes/node22/usr/lib/$(gcc -dumpmachine); \
     loader=("${node}"/ld-linux-*.so.*); \
     env -u LD_LIBRARY_PATH "${loader[0]}" --inhibit-cache --library-path "${node}" \
-        /tmp/libvips-load /usr/local/lib/libvips/libvips.so.42 \
+        /tmp/libvips-load /tmp/libvips-module.so \
         /tmp/in.tif /tmp/tif.webp /tmp/in.png /tmp/png.webp /tmp/in.jpg /tmp/jpg.webp /tmp/in.webp /tmp/webp.png \
         | sort -u >/tmp/mapped; \
     cat /tmp/mapped; \
-    test -s /tmp/tif.webp -a -s /tmp/png.webp -a -s /tmp/jpg.webp -a -s /tmp/webp.png; \
-    if grep -vE "^(/usr/local/lib/libvips/|${node}/)" /tmp/mapped >&2; then \
+    for out in /tmp/tif.webp /tmp/png.webp /tmp/jpg.webp /tmp/webp.png; do \
+        if [[ ! -s "${out}" ]]; then \
+            echo "libvips-load wrote no ${out}" >&2; \
+            exit 1; \
+        fi; \
+    done; \
+    if grep -vE "^(/usr/local/lib/libvips/|${node}/|/tmp/libvips-module\.so$)" /tmp/mapped >&2; then \
         echo "the libraries above were mapped from outside the carrier's /lib and the Node 22 runtime" >&2; \
         exit 1; \
     fi; \
     for file in /out/lib/*.so*; do \
-        if [[ "${file##*/}" == libvips-cpp.so* ]]; then \
-            continue; \
+        real=$(basename "$(readlink -f "${file}")"); \
+        if ! grep -Fqx "/usr/local/lib/libvips/${real}" /tmp/mapped; then \
+            echo "${real}, in the carrier's /lib, was not mapped from /usr/local/lib/libvips" >&2; \
+            exit 1; \
         fi; \
-        grep -Fqx "/usr/local/lib/libvips/$(basename "$(readlink -f "${file}")")" /tmp/mapped; \
     done; \
     if sed 's|.*/||; s|\.so.*||' /tmp/mapped | sort | uniq -d | grep . >&2; then \
         echo "the libraries above are mapped twice" >&2; \
         exit 1; \
     fi; \
-    rm -rf /usr/local/lib/libvips /tmp/libvips-load /tmp/black.v /tmp/in.* /tmp/*.webp /tmp/webp.png /tmp/mapped
+    rm -rf /usr/local/lib/libvips /tmp/libvips-load /tmp/libvips-load-src /tmp/libvips-module.so /tmp/black.v /tmp/in.* /tmp/*.webp /tmp/webp.png /tmp/mapped
 # The components, and the notices under /doc/libvips/: libvips, at the
 # release LIBVIPS_VERSION names, by its purl, with the commit it was built
 # from, and libnsgif, the GIF decoder libvips' source holds; each library

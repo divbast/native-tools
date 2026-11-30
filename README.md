@@ -278,10 +278,14 @@ file, and these run for each tool:
   own needs, are not exactly those `/lib` ships and the runtime does not;
   when the carrier's `/lib`, copied to `/usr/local/lib/libvips/` and run
   under the Node 22 runtime's own loader and libraries with no
-  `LD_LIBRARY_PATH`, cannot load `libvips.so.42` and turn a TIFF, a PNG
-  and a JPEG into WebP and a WebP into PNG, maps a library from anywhere
-  else, leaves a library of `/lib` unmapped, or maps one library twice;
-  when
+  `LD_LIBRARY_PATH`, cannot load, after start-up, a module built as
+  sharp's is, from the carrier's `vips-cpp.pc`, and have it turn a TIFF,
+  a PNG and a JPEG into WebP and a WebP into PNG through
+  `libvips-cpp.so.42`, or maps a library from anywhere else, leaves a
+  library of `/lib` unmapped, or maps one library twice; when a file in
+  `/lib` uses thread-local storage in the initial-exec model, by the
+  `STATIC_TLS` flag or by its dynamic relocations, which fails a library
+  loaded late; when
   `libvips-cpp.so.42` defines a GLib, GObject or GIO symbol, holds their
   code, or calls one of their functions that `libvips.so.42` does not
   export; when `libvips.so.42` exports a symbol of any other library
