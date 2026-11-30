@@ -3,8 +3,9 @@
 
 # native-tools
 
-The native tools divbast's images run: unrar, FFmpeg and MediaInfo, each
-built once here from source on Docker Hardened Images, and attested. Each
+The native tools divbast's images run: unrar, FFmpeg, MediaInfo and
+libvips, each built once here from source on Docker Hardened Images, and
+attested. Each
 variant is published as a carrier, `ghcr.io/divbast/<package>:<tag>`, an
 image built `FROM scratch` that holds the tool's files and the records of
 how they were built under `/records/`. An app copies a tool from a carrier
@@ -12,7 +13,9 @@ by digest, once its CI has verified the carrier's attestation.
 
 A carrier is not a runnable image. Its tools link glibc and a few other
 libraries dynamically, so they run on the app's own base, a Docker Hardened
-Image that ships those libraries, never on scratch.
+Image that ships those libraries, never on scratch. `libvips:seerr` holds
+libraries, headers and pkg-config files, which an app's build compiles
+against, and no program.
 
 ## Tags
 
@@ -23,6 +26,7 @@ Image that ships those libraries, never on scratch.
 | `ghcr.io/divbast/ffmpeg:lidarr` | `ffmpeg` and `ffprobe`, side by side in `/bin`, with LAME, Ogg, Opus and Vorbis linked in; FFmpeg's licence under `/doc/ffmpeg/`, and the notice of each of those libraries under `/doc/mp3lame/`, `/doc/ogg/`, `/doc/opus/` and `/doc/vorbis/` | Lidarr is planned |
 | `ghcr.io/divbast/ffmpeg:servarr` | `ffprobe` alone, in `/bin`, with dav1d linked in and two patches to FFmpeg applied; FFmpeg's licence and the patches under `/doc/ffmpeg/` (`/doc/ffmpeg/patches/`), and dav1d's licence under `/doc/dav1d/` | Sonarr and Radarr are planned |
 | `ghcr.io/divbast/mediainfo:latest` | the `mediainfo` program in `/bin`, `libmediainfo.so.0` in `/lib`, and the licences of MediaInfo, MediaInfoLib, ZenLib and the code MediaInfoLib bundles under `/doc/mediainfo/` | Bazarr |
+| `ghcr.io/divbast/libvips:seerr` | `libvips.so.42` and `libvips-cpp.so.42` in `/lib`, with the links `libvips.so` and `libvips-cpp.so`, and the image libraries Seerr's image optimiser reaches linked in; the headers of libvips and GLib under `/include/`; `vips.pc` and `vips-cpp.pc` in `/lib/pkgconfig/`; and the licence files of libvips and of each library linked in under `/doc/libvips/` | Seerr is planned |
 | `:<tag>-amd64`, `:<tag>-arm64` | what each publish pushes first, to make the index above from | no one: not for use |
 | `:<tag>-staging` | the index each publish attests and verifies before it moves `:<tag>` to it | no one: not for use |
 
@@ -69,6 +73,24 @@ COPY --from=ghcr.io/divbast/ffmpeg:servarr@sha256:<digest> --chmod=0755 /bin/ffp
 COPY --from=ghcr.io/divbast/ffmpeg:servarr@sha256:<digest> /doc/ /usr/local/share/doc/
 ```
 
+`libvips:seerr` is for an app's build stage, which compiles sharp against
+it, and for its runtime, which loads the two libraries. Its `.pc` files
+find the headers and libraries from where they sit, so the carrier can be
+copied to any directory:
+
+```dockerfile
+COPY --from=ghcr.io/divbast/libvips:seerr@sha256:<digest> / /opt/libvips/
+```
+
+Then `PKG_CONFIG_PATH=/opt/libvips/lib/pkgconfig pkg-config --libs
+vips-cpp` prints `-L/opt/libvips/lib/pkgconfig/../../lib -lvips-cpp
+-lvips`, and nothing more. `libvips.so.42` holds GLib, GObject and GIO,
+and gives their functions to `libvips-cpp.so.42` and to sharp: so neither
+`.pc` file names a GLib package, and there is one GLib in the process.
+`libvips-cpp.so.42` finds `libvips.so.42` in its own directory. The
+runtime needs `/lib/` and `/doc/libvips/`, not `/include/` or
+`/lib/pkgconfig/`.
+
 The digest is the tag's index, which covers both architectures. Before the
 image builds, the app's CI runs `divbast-verify-images`
 ([divbast/ci](https://github.com/divbast/ci), from v5.5.0), which checks
@@ -113,7 +135,14 @@ Besides the tool's files, every carrier holds three records under
   its CPE and the commit it was built from; `unrar:latest` one; and
   `mediainfo:latest` one for each
   of mediainfo, MediaInfoLib and ZenLib and one for each project's code
-  that MediaInfoLib bundles. In `ffmpeg:servarr`, the `ffmpeg` component
+  that MediaInfoLib bundles. `libvips:seerr` holds one component for
+libvips and one for libnsgif, the GIF decoder libvips' source holds,
+each by the commit of libvips it was built from; one for each library
+built from source, libexif, cgif, libimagequant, libheif, highway,
+util-linux (its libmount and libblkid) and dav1d, each by its purl, or
+dav1d by its CPE, and its commit; and one for each DHI package whose
+static archive is linked in, by its `pkg:deb/dhi` purl and the SHA-256 of
+its `.deb`. In `ffmpeg:servarr`, the `ffmpeg` component
   also names each patch applied to FFmpeg, under `pedigree.patches`, by
   its URL at the pinned commit, and gives each patch's SHA-256 as a
   property.
@@ -122,9 +151,21 @@ Every ELF file in a carrier is position-independent, bound at load, has a
 read-only relocation table, and needs no library that the runtime of an
 image using it does not ship. The runtimes checked are Bazarr's Python
 3.13, the Python 3.15 of SABnzbd and Calibre, the ASP.NET Core runtime
-of Sonarr, Radarr and Lidarr, and the Node 22 runtime of Seerr.
+of Sonarr, Radarr and Lidarr, and the Node 22 runtime of Seerr. A
+library the carrier holds itself, as `libvips-cpp.so.42` needs
+`libvips.so.42`, needs no runtime to ship it. For `libvips:seerr` on
+arm64, `needs.txt` is:
+
+```text
+/lib/libvips.so.42 libz.so.1 libstdc++.so.6 libm.so.6 libgcc_s.so.1 libc.so.6 ld-linux-aarch64.so.1
+/lib/libvips-cpp.so.42 libvips.so.42 libstdc++.so.6 libgcc_s.so.1 libc.so.6 ld-linux-aarch64.so.1
+```
 
 The licence notices the tool's licence requires sit under `/doc/<package>/`.
+In `libvips:seerr`, `/doc/libvips/<name>/` holds each library's: for
+libvips and each library built from source, every licence file its
+source holds, at its path there; for each DHI package, its `copyright`
+file.
 The SBOM names each licence by its SPDX identifier where there is one, and
 otherwise by the name the notice itself gives.
 
@@ -210,6 +251,25 @@ file, and these run for each tool:
   when Openur's tag no longer names the pinned commit, when Openur has no
   patch for the pinned FFmpeg's release, when a patch file does not hash
   to its pinned SHA-256, and when a patch does not apply whole.
+- **libvips**: what `vips --vips-config` prints, and the loaders and
+  savers `vips -l foreign` lists, by class and nickname, must equal
+  `variants/libvips-seerr.expect`; on a difference, the build prints the
+  diff. `vips --version` and libvips' `meson.build` must name the pinned
+  release. The build fails when a library libvips links has no static
+  archive, unless it is glibc's, the C++ runtime's or zlib; when
+  `libvips-cpp.so.42` defines a GLib, GObject or GIO symbol, holds their
+  code, or calls one of their functions that `libvips.so.42` does not
+  export; when `libvips.so.42` exports a symbol of any other library
+  linked in; when `libvips-cpp.so.42` has no `RUNPATH` of `$ORIGIN`; and
+  when `pkg-config`, reading the carrier's `.pc` files alone, gives for
+  `vips-cpp` more than the carrier's flags. The libraries built from
+  source for it are checked as dav1d's are: each tag must name its
+  commit, each `.pc` file must report the tag's release, each must be a
+  static archive of position-independent code that calls the stack
+  protector's and a `FORTIFY_SOURCE` check, and libheif must decode AV1
+  with dav1d alone, have no encoder but its own for masks, and load no
+  plugin. The build also fails when a licence file the SBOM's licence is
+  read from no longer gives that licence.
 - **MediaInfo**: `mediainfo --Version` must name the pinned MediaInfoLib
   and `libmediainfo.so.0` must load through Python's `ctypes` and report
   the same version. Both must read a WAV file the check writes, and find
@@ -269,6 +329,23 @@ Each build includes what its app uses and leaves out the rest:
   ship under `/doc/ffmpeg/patches/`. No other variant is patched. On
   amd64, FFmpeg and dav1d are built without their x86 assembly, as
   `ffmpeg:bazarr` is.
+- **libvips:seerr** builds the loaders Seerr's image optimiser reads:
+  JPEG, PNG, GIF (libvips' own decoder), WebP, TIFF and HEIF, for AVIF;
+  and the savers it writes: WebP, JPEG, PNG, GIF (cgif) and TIFF. It has
+  libexif for EXIF orientation, lcms2 for colour profiles, and
+  libimagequant for PNG palettes. libheif decodes AV1 with dav1d and has
+  no AV1 or HEVC encoder, so HEIF loads, and `heifsave`, which libvips
+  always builds with libheif, fails on every image. libvips' own formats,
+  which need no library (its `.v` format, CSV, matrix and raw), are always
+  built; PPM, Analyze and Radiance are off. Every other optional library
+  is off, SVG, PDF, JPEG XL, JPEG 2000, OpenEXR, OpenSlide, ImageMagick
+  and text rendering among them. JPEG is DHI's libjpeg-turbo, not
+  mozjpeg. Every library links into `libvips.so.42` statically: DHI's
+  static archives, and libexif, cgif, libimagequant, libheif, dav1d,
+  highway and util-linux's libmount and libblkid built from source, the
+  last three because DHI's packages of them have no static archive. Of
+  the libraries outside glibc it needs only zlib, from the runtime, and
+  the C++ runtime.
 - **mediainfo:latest** is built without libcurl, so it reads local files
   only and takes no URL, and without libmms and graphviz. Nothing is
   loaded at run time, and its build fails if either file imports `dlopen`.
@@ -285,8 +362,8 @@ and the stall check's slots come from that list.
   file otherwise:
   - the file's name is `<PACKAGE>-<TAG>.env`;
   - `PACKAGE` is one of `variant.Packages` in `internal/variant`
-    (`ffmpeg`, `mediainfo`, `unrar`), so a new package is a change to that
-    list;
+    (`ffmpeg`, `libvips`, `mediainfo`, `unrar`), so a new package is a
+    change to that list;
   - `TAG` is lower-case letters, digits and hyphens, and does not end in
     `-amd64`, `-arm64` or `-staging`, which the publish job's own tags use;
   - `TARGET` is a stage name that ends in `-carrier`;

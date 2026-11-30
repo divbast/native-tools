@@ -74,8 +74,9 @@ this project's one record of LLM involvement.
   bound at load, with RELRO, and needing no library that any consumer's
   runtime does not ship: Bazarr's Python 3.13, SABnzbd's and Calibre's
   Python 3.15, the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on,
-  and Seerr's Node 22. A library the carrier ships itself, in its own
-  `/lib`, needs no runtime to ship it: a tool's stage passes check-elf the
+  and Seerr's Node 22, which `libvips:seerr`'s libraries are for. A
+  library the carrier ships itself, in its own `/lib`, needs no runtime
+  to ship it: a tool's stage passes check-elf the
   root it stages the carrier under, as a third argument. Each tree comes
   from that runtime image's `/usr/lib`, in the
   `check-elf` stage, which a tool's stage copies in after its build, so a
@@ -200,7 +201,11 @@ be English: short sentences, exact names, no generalisations.
   that builds ffprobe alone, as ffmpeg-servarr's does, passes `ffprobe`:
   ffprobe prints the lists, and no ffmpeg may be beside it. A change
   to an ffmpeg variant's lists, or a new FFmpeg, fails the build with the
-  diff; read each line, then apply it to the `.expect`. A mediainfo variant's stage runs
+  diff; read each line, then apply it to the `.expect`. A libvips
+  variant's stage runs `build/check-libvips.sh`: what `vips --vips-config`
+  prints, and the loaders and savers `vips -l foreign` lists, by class and
+  nickname, must equal `variants/<variant>.expect`, and a difference fails
+  the build with the diff, read as an ffmpeg one is. A mediainfo variant's stage runs
   `build/check-mediainfo.sh`: mediainfo must name the pinned MediaInfoLib,
   and libmediainfo.so.0 must load through ctypes and report the same, and
   both must read a WAV file the check writes, its format and audio track.

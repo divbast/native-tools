@@ -102,13 +102,14 @@ ARG OPENUR_VERSION=v9.1.0.534
 ARG OPENUR_COMMIT=1c1daed5370c87bf1819192fdba765c5c788e8cc
 ARG OPENUR_DTS_ES_SHA256=82942925d31e553c0640849db50be189d4c0e1ecbe2d0d173d44b7da0bb0aabf
 ARG OPENUR_CODEC_TAG_SHA256=2cc3bcc8e5dfe6da24eecb6b31e6dd2e68e02714e77fcecd46d07824a133545f
-# meson and ninja, the build tools dav1d's, cgif's and libimagequant's
-# builds need, which DHI's repository has no package of: each a release
-# tag and the commit it names. They build nothing a carrier holds but
-# those libraries, and only the dav1d and libvips-deps stages copy them
-# in. Renovate moves each pair in one PR, from each project's release
-# tags, and its regexes need each pair adjacent and in this order. Their
-# stages fetch each commit and check its tag still names it.
+# meson and ninja, the build tools dav1d's, cgif's, libimagequant's,
+# highway's and libvips' builds need, which DHI's repository has no
+# package of: each a release tag and the commit it names. They build
+# nothing a carrier holds but those libraries, and only the dav1d and
+# libvips-deps stages copy them in; libvips-seerr builds on libvips-deps.
+# Renovate moves each pair in one PR, from each project's release tags,
+# and its regexes need each pair adjacent and in this order. Their stages
+# fetch each commit and check its tag still names it.
 ARG MESON_VERSION=1.12.1
 ARG MESON_COMMIT=70598bb7825f0f804fb31ec2795de5e79e7692a0
 ARG NINJA_VERSION=v1.13.2
@@ -134,13 +135,15 @@ ARG MEDIAINFOLIB_COMMIT=153ad67a62172534b401e9d9a5752dc759fff77b
 ARG MEDIAINFO_VERSION=v26.10
 ARG MEDIAINFO_COMMIT=f057dd3649bc8692a83863b67770e22c9b9dd81a
 # The libraries libvips links that DHI's repository has no package of:
-# libexif, cgif, lovell's libimagequant and libheif, each a release tag and
-# the commit it names. libimagequant's tag is annotated, so its commit is
-# the one the tag peels to. dav1d, which libheif decodes AV1 with, is
-# DAV1D_VERSION's above. Renovate moves each pair in one PR, from each
-# repository's release tags, and its regexes need each pair adjacent and
-# in this order. The libvips-deps stage fetches each commit and checks its
-# tag still names it.
+# libexif, cgif, lovell's libimagequant and libheif; and those whose DHI
+# package has no static archive: Google's highway, and util-linux, whose
+# libmount and libblkid GIO links. Each a release tag and the commit it
+# names. libimagequant's and util-linux's tags are annotated, so each
+# commit is the one its tag peels to. dav1d, which libheif decodes AV1
+# with, is DAV1D_VERSION's above. Renovate moves each pair in one PR, from
+# each repository's release tags, and its regexes need each pair adjacent
+# and in this order. The libvips-deps stage fetches each commit and checks
+# its tag still names it.
 ARG LIBEXIF_VERSION=v0.6.26
 ARG LIBEXIF_COMMIT=b2edc5a8adf4d1b79ce9413a9c9d8f3ab871c082
 ARG CGIF_VERSION=v0.5.4
@@ -149,6 +152,17 @@ ARG IMAGEQUANT_VERSION=v2.4.1
 ARG IMAGEQUANT_COMMIT=9c6eca0f62c9fe63650c1f15e527bc94b280f4d2
 ARG LIBHEIF_VERSION=v1.23.7
 ARG LIBHEIF_COMMIT=12a259a5882dd99d45ec5fc77e296a3b620d1e2e
+ARG HIGHWAY_VERSION=1.4.0
+ARG HIGHWAY_COMMIT=2607d3b5b0113992fe84d3848859eae13b3b52c1
+ARG UTIL_LINUX_VERSION=v2.42.4
+ARG UTIL_LINUX_COMMIT=d76cbf8f13e65ff657344f7f6a90042cf755ba59
+# libvips' source, a release tag and the commit it names, at or above the
+# release sharp asks for, which the libvips-seerr stage builds. Renovate
+# moves the two in one PR, from libvips' release tags, and its regex
+# needs them adjacent and in this order. The stage fetches the commit and
+# checks the tag still names it.
+ARG LIBVIPS_VERSION=v8.18.7
+ARG LIBVIPS_COMMIT=24ad4d042940e6bf99a68871ba886ca8847c9c82
 
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_PYTHON315} AS runtime-python315
@@ -1083,18 +1097,20 @@ RUN --network=none CFLAGS="-O2 -fstack-protector-strong -U_FORTIFY_SOURCE -D_FOR
         exit 1; \
     fi
 
-# The libraries libvips links that DHI's repository has no package of,
-# built from source into /opt/libvips-deps, for the libvips stage to link
-# into libvips: libexif, for EXIF metadata; cgif, libvips' GIF encoder;
-# lovell's libimagequant, which reduces an image to a palette for PNG and
-# GIF; and libheif, which reads HEIF and AVIF, AV1 decoded by dav1d, from
-# the dav1d stage. Each a static library alone, of position-independent
-# code, so that libvips' shared objects can link it in, with a stack
-# protector and FORTIFY_SOURCE. libexif builds with autotools, from DHI's
-# autoconf, automake, libtool and autopoint, which its gettext macros
-# need, pinned as the toolchain's packages are; cgif and libimagequant
-# with meson and ninja, and libheif with CMake, from the stages above.
-# None of them is shipped.
+# The libraries libvips links that DHI's repository has no package of, or
+# no static archive of, built from source into /opt/libvips-deps, for the
+# libvips stage to link into libvips: libexif, for EXIF metadata; cgif,
+# libvips' GIF encoder; lovell's libimagequant, which reduces an image to
+# a palette for PNG and GIF; libheif, which reads HEIF and AVIF, AV1
+# decoded by dav1d, from the dav1d stage; Google's highway, the SIMD
+# library libvips' C++ kernels are written with; and util-linux's libmount
+# and libblkid, which GIO links. Each a static library alone, of
+# position-independent code, so that libvips' shared objects can link it
+# in, with a stack protector and FORTIFY_SOURCE. libexif and util-linux
+# build with autotools, from DHI's autoconf, automake, libtool and
+# autopoint, which their gettext macros need, pinned as the toolchain's
+# packages are; cgif, libimagequant and highway with meson and ninja, and
+# libheif with CMake, from the stages above. None of them is shipped.
 FROM toolchain AS libvips-deps
 ARG LIBEXIF_VERSION
 ARG LIBEXIF_COMMIT
@@ -1104,6 +1120,10 @@ ARG IMAGEQUANT_VERSION
 ARG IMAGEQUANT_COMMIT
 ARG LIBHEIF_VERSION
 ARG LIBHEIF_COMMIT
+ARG HIGHWAY_VERSION
+ARG HIGHWAY_COMMIT
+ARG UTIL_LINUX_VERSION
+ARG UTIL_LINUX_COMMIT
 ARG DAV1D_VERSION
 ARG DAV1D_COMMIT
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
@@ -1124,7 +1144,9 @@ COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
 RUN fetch-commit https://github.com/libexif/libexif.git "${LIBEXIF_COMMIT}" "${LIBEXIF_VERSION}" /src/libexif; \
     fetch-commit https://github.com/dloebl/cgif.git "${CGIF_COMMIT}" "${CGIF_VERSION}" /src/cgif; \
     fetch-commit https://github.com/lovell/libimagequant.git "${IMAGEQUANT_COMMIT}" "${IMAGEQUANT_VERSION}" /src/libimagequant; \
-    fetch-commit https://github.com/strukturag/libheif.git "${LIBHEIF_COMMIT}" "${LIBHEIF_VERSION}" /src/libheif
+    fetch-commit https://github.com/strukturag/libheif.git "${LIBHEIF_COMMIT}" "${LIBHEIF_VERSION}" /src/libheif; \
+    fetch-commit https://github.com/google/highway.git "${HIGHWAY_COMMIT}" "${HIGHWAY_VERSION}" /src/highway; \
+    fetch-commit https://github.com/util-linux/util-linux.git "${UTIL_LINUX_COMMIT}" "${UTIL_LINUX_VERSION}" /src/util-linux
 # dav1d's static library, headers and notice, from the dav1d stage, whose
 # pkg-config file then names /opt/libvips-deps as its prefix.
 COPY --from=dav1d /opt/dav1d /opt/libvips-deps
@@ -1146,14 +1168,37 @@ RUN --network=none autoreconf -fi \
     && make -C libexif install \
     && make install-pkgconfigDATA \
     && rm /opt/libvips-deps/lib/libexif.la
-# cgif and libimagequant, without cgif's examples and tests. Again, the
-# same shell: hadolint reads the RUN below as POSIX sh after the ENV above,
-# which BuildKit does not
+# util-linux's libmount and libblkid, which libmount needs, and nothing
+# else of util-linux: no program, no other library, no translations, and
+# none of the optional libraries libmount can use, SELinux, cryptsetup,
+# udev, systemd and libeconf among them. autoreconf runs without
+# gtk-doc, which only the documentation needs and DHI's repository has no
+# package of; configure is told to build none. No .la files.
+WORKDIR /src/util-linux
+RUN --network=none GTKDOCIZE=true autoreconf -fi \
+    && ./configure --prefix=/opt/libvips-deps --libdir=/opt/libvips-deps/lib \
+        --enable-static --disable-shared --with-pic --disable-nls \
+        --disable-all-programs --enable-libmount --enable-libblkid \
+        --disable-libuuid --disable-libsmartcols --disable-libfdisk --disable-liblastlog2 \
+        --without-selinux --without-udev --without-systemd --without-python \
+        --without-cryptsetup --without-econf --disable-gtk-doc --disable-asciidoc --disable-poman \
+    && make -j"$(nproc)" libblkid.la libmount.la \
+    && make install-usrlib_execLTLIBRARIES install-nodist_blkidincHEADERS \
+        install-nodist_mountincHEADERS install-pkgconfigDATA \
+    && rm /opt/libvips-deps/lib/libblkid.la /opt/libvips-deps/lib/libmount.la
+# cgif, libimagequant and highway: without cgif's examples and tests, and
+# without highway's contrib, examples and tests, which would want
+# googletest. Again, the same shell: hadolint reads the RUN below as POSIX
+# sh after the ENV above, which BuildKit does not.
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 WORKDIR /src
-RUN --network=none for name in cgif libimagequant; do \
+RUN --network=none for name in cgif libimagequant highway; do \
         options=(); \
-        if [[ "${name}" == cgif ]]; then options=(-Dexamples=false -Dtests=false); fi; \
+        case "${name}" in \
+            cgif) options=(-Dexamples=false -Dtests=false) ;; \
+            highway) options=(-Dcontrib=disabled -Dexamples=disabled -Dtests=disabled -Dtest_standalone=true) ;; \
+            *) ;; \
+        esac; \
         python3 /opt/meson/meson.py setup "/tmp/${name}" "/src/${name}" \
             --prefix=/opt/libvips-deps --libdir=lib --buildtype=release \
             --default-library=static -Db_staticpic=true --wrap-mode=nodownload "${options[@]}"; \
@@ -1184,48 +1229,68 @@ RUN --network=none /opt/cmake/bin/cmake -S /src/libheif -B /tmp/libheif \
     && sed -n '/^=== Supported formats ===$/,/^$/p' /tmp/libheif.log | sed '1,2d;$d' | diff -u /tmp/formats - \
     && /opt/cmake/bin/cmake --build /tmp/libheif -j"$(nproc)" \
     && /opt/cmake/bin/cmake --install /tmp/libheif
-# What /opt/libvips-deps holds must be each library's static archive and
-# pkg-config file, at the release its tag names, and no shared library.
+# What /opt/libvips-deps holds must be each library's static archives and
+# pkg-config files, at the release its tag names, and no shared library.
 # Each archive must link whole into a shared object with no text
 # relocations, as libvips' shared objects link it: code that is not
 # position-independent fails that link on amd64, and on arm64 wherever it
 # needs a relocation the loader cannot apply. And at least one object of
 # each must call the stack protector's check and one a FORTIFY_SOURCE
-# check, so the flags reached its build. libheif must call dav1d_open, decode with dav1d
-# alone, register no encoder but its own for mask images, which needs no
-# codec, and load nothing at run time. Last, each library's notice goes
-# to /opt/libvips-deps/share/doc/<name>/, as dav1d's already is, and
-# /tmp/libvips-deps.txt lists each, its release, its commit and that
-# notice, for the libvips stage's SBOM. One command a line, not joined by
-# &&: bash ignores -e in a loop that is part of an && list.
+# check, so the flags reached its build. libheif must call dav1d_open,
+# decode with dav1d alone, register no encoder but its own for mask
+# images, which needs no codec, and load nothing at run time; nor may
+# libmount or libblkid. Each source's licence files, every file named
+# COPYING, LICENSE, LICENCE or COPYRIGHT, README.licensing, and every file
+# of a LICENSES or Documentation/licenses directory, and REUSE's
+# .reuse/dep5, go at their paths in its source to
+# /opt/libvips-deps/share/doc/<name>/, as dav1d's COPYING already is,
+# and /tmp/libvips-deps.txt lists each source, its release, its commit and
+# its repository, for the libvips stage's SBOM. One command a line, not
+# joined by &&: bash ignores -e in a loop that is part of an && list.
 RUN if find /opt/libvips-deps -name '*.so*' | grep . >&2; then \
         echo "a shared library, above, is under /opt/libvips-deps: each must be a static archive alone" >&2; \
         exit 1; \
     fi; \
     for library in \
-        "libexif libexif.a libexif ${LIBEXIF_VERSION} ${LIBEXIF_COMMIT} COPYING" \
-        "cgif libcgif.a cgif ${CGIF_VERSION} ${CGIF_COMMIT} LICENSE" \
-        "libimagequant libimagequant.a imagequant ${IMAGEQUANT_VERSION} ${IMAGEQUANT_COMMIT} COPYRIGHT" \
-        "libheif libheif.a libheif ${LIBHEIF_VERSION} ${LIBHEIF_COMMIT} COPYING" \
-        "dav1d libdav1d.a dav1d ${DAV1D_VERSION} ${DAV1D_COMMIT} COPYING"; do \
-        read -r name archive pc version commit notice <<<"${library}"; \
-        test -f "/opt/libvips-deps/lib/${archive}"; \
-        reported=$(pkg-config --modversion "${pc}"); \
-        if [[ "${reported}" != "${version#v}" ]]; then \
-            echo "${pc}.pc reports ${reported}, not ${version#v}" >&2; \
-            exit 1; \
-        fi; \
-        gcc -shared -Wl,-z,text -o /tmp/whole.so -Wl,--whole-archive "/opt/libvips-deps/lib/${archive}" -Wl,--no-whole-archive; \
-        nm -A "/opt/libvips-deps/lib/${archive}" >/tmp/symbols; \
-        grep -q ' U __stack_chk_fail$' /tmp/symbols; \
-        grep -Eq ' U __[a-z]+_chk$' /tmp/symbols; \
+        "libexif libexif.a libexif ${LIBEXIF_VERSION} ${LIBEXIF_COMMIT} https://github.com/libexif/libexif" \
+        "cgif libcgif.a cgif ${CGIF_VERSION} ${CGIF_COMMIT} https://github.com/dloebl/cgif" \
+        "libimagequant libimagequant.a imagequant ${IMAGEQUANT_VERSION} ${IMAGEQUANT_COMMIT} https://github.com/lovell/libimagequant" \
+        "libheif libheif.a libheif ${LIBHEIF_VERSION} ${LIBHEIF_COMMIT} https://github.com/strukturag/libheif" \
+        "highway libhwy.a libhwy ${HIGHWAY_VERSION} ${HIGHWAY_COMMIT} https://github.com/google/highway" \
+        "util-linux libmount.a,libblkid.a mount,blkid ${UTIL_LINUX_VERSION} ${UTIL_LINUX_COMMIT} https://github.com/util-linux/util-linux" \
+        "dav1d libdav1d.a dav1d ${DAV1D_VERSION} ${DAV1D_COMMIT} https://code.videolan.org/videolan/dav1d"; do \
+        read -r name archives pcs version commit url <<<"${library}"; \
+        for pc in ${pcs//,/ }; do \
+            reported=$(pkg-config --modversion "${pc}"); \
+            if [[ "${reported}" != "${version#v}" ]]; then \
+                echo "${pc}.pc reports ${reported}, not ${version#v}" >&2; \
+                exit 1; \
+            fi; \
+        done; \
+        for archive in ${archives//,/ }; do \
+            test -f "/opt/libvips-deps/lib/${archive}"; \
+            gcc -shared -Wl,-z,text -o /tmp/whole.so -Wl,--whole-archive "/opt/libvips-deps/lib/${archive}" -Wl,--no-whole-archive; \
+            nm -A "/opt/libvips-deps/lib/${archive}" >/tmp/symbols; \
+            grep -q ' U __stack_chk_fail$' /tmp/symbols; \
+            grep -Eq ' U __[a-z]+_chk$' /tmp/symbols; \
+        done; \
         if [[ "${name}" != dav1d ]]; then \
-            install -D -m 0644 "/src/${name}/${notice}" "/opt/libvips-deps/share/doc/${name}/${notice}"; \
+            find "/src/${name}" -type f \( -name 'COPYING*' -o -name 'LICENSE*' -o -name 'LICENCE*' \
+                -o -name 'COPYRIGHT*' -o -name README.licensing -o -path '*/LICENSES/*' \
+                -o -path "/src/${name}/Documentation/licenses/*" -o -path "/src/${name}/.reuse/dep5" \) \
+                -printf '%P\n' | sort >/tmp/notices; \
+            if [[ ! -s /tmp/notices ]]; then \
+                echo "/src/${name} holds no licence file" >&2; \
+                exit 1; \
+            fi; \
+            while read -r notice; do \
+                install -D -m 0644 "/src/${name}/${notice}" "/opt/libvips-deps/share/doc/${name}/${notice}"; \
+            done </tmp/notices; \
         fi; \
-        test -f "/opt/libvips-deps/share/doc/${name}/${notice}"; \
-        echo "${name} ${version#v} ${commit} /opt/libvips-deps/share/doc/${name}/${notice}" >>/tmp/libvips-deps.txt; \
+        test -n "$(ls -A "/opt/libvips-deps/share/doc/${name}")"; \
+        echo "${name} ${version#v} ${commit} ${url}" >>/tmp/libvips-deps.txt; \
     done; \
-    rm /tmp/whole.so; \
+    rm /tmp/whole.so /tmp/notices; \
     nm -C /opt/libvips-deps/lib/libheif.a >/tmp/symbols; \
     grep -q ' U dav1d_open$' /tmp/symbols; \
     decoders=$(sed -n 's/.* T get_decoder_plugin_\([a-z0-9_]*\)(.*$/\1/p' /tmp/symbols | sort -u | paste -sd ' '); \
@@ -1234,8 +1299,421 @@ RUN if find /opt/libvips-deps -name '*.so*' | grep . >&2; then \
         echo "libheif has the decoders '${decoders}', not 'dav1d', and the encoders '${encoders}', not 'mask'" >&2; \
         exit 1; \
     fi; \
-    if grep -Ew 'U (dlopen|dlmopen)' /tmp/symbols >&2; then \
-        echo "libheif imports dlopen, above: it would load a plugin at run time" >&2; \
+    if nm -A /opt/libvips-deps/lib/libheif.a /opt/libvips-deps/lib/libmount.a /opt/libvips-deps/lib/libblkid.a \
+        | grep -Ew 'U (dlopen|dlmopen)' >&2; then \
+        echo "libheif, libmount or libblkid imports dlopen, above: it would load a library at run time" >&2; \
         exit 1; \
     fi; \
     cat /tmp/libvips-deps.txt
+
+# libvips for Seerr, variants/libvips-seerr.env: libvips.so.42 and
+# libvips-cpp.so.42, which sharp links, built on the libraries above and
+# DHI's builds of the rest: libjpeg-turbo, libpng, libwebp, libtiff, lcms2,
+# GLib and expat, and what their static archives need, each pinned as the
+# toolchain's packages are, which Renovate moves with them. Every library
+# but zlib, from the runtime, and glibc's, libstdc++ and libgcc_s links
+# into libvips.so.42 statically: each package's .so links are removed,
+# leaving its static archive for the linker, and the build fails when a
+# library it links has no static archive. For the SBOM, each package's
+# version, source package and the SHA-256 DHI's index gives its .deb, read
+# before the index is deleted.
+FROM libvips-deps AS libvips-seerr
+ARG LIBVIPS_VERSION
+ARG LIBVIPS_COMMIT
+ARG TARGETARCH
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# One command a line, not joined by &&: bash ignores -e in a loop that is
+# part of an && list, and a failed check in one would pass unseen.
+RUN apt-get update; \
+    apt-get install -y --no-install-recommends \
+        libdeflate-dev=1.23-2+deb13u0+dhi0 \
+        libexpat1-dev=2.9.0-1~deb13u1+dhi3 \
+        libffi-dev=3.4.8-2+deb13u0+dhi2 \
+        libgio-2.0-dev=2.84.4-3~deb13u5+dhi2 \
+        libglib2.0-dev=2.84.4-3~deb13u5+dhi2 \
+        libjbig-dev=2.1-6.1+deb13u0+dhi1 \
+        libjpeg62-turbo-dev=1:2.1.5-4+deb13u0+dhi0 \
+        liblcms2-dev=2.16-2+deb13u2+dhi2 \
+        liblerc-dev=4.0.0+ds-5+deb13u0+dhi1 \
+        liblzma-dev=5.8.1-1+deb13u2+dhi0 \
+        libpcre2-dev=10.46-1~deb13u3+dhi0 \
+        libpng-dev=1.6.48-1+deb13u6+dhi0 \
+        libselinux1-dev=3.8.1-1+deb13u0+dhi2 \
+        libsepol-dev=3.8.1-1+deb13u0+dhi1 \
+        libsharpyuv-dev=1.5.0-0.1+deb13u0+dhi0 \
+        libsysprof-capture-4-dev=48.0-2+deb13u0+dhi0 \
+        libtiff-dev=4.7.0-3+deb13u3+dhi3 \
+        libwebp-dev=1.5.0-0.1+deb13u0+dhi0 \
+        libzstd-dev=1.5.7+dfsg-1+deb13u1+dhi0 \
+        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+        ; \
+    for package in libdeflate-dev libexpat1-dev libffi-dev libgio-2.0-dev libglib2.0-dev libjbig-dev \
+        libjpeg62-turbo-dev liblcms2-dev liblerc-dev liblzma-dev libpcre2-dev libpng-dev libselinux1-dev \
+        libsepol-dev libsharpyuv-dev libsysprof-capture-4-dev libtiff-dev libwebp-dev libzstd-dev; do \
+        dpkg-query -W -f '${Version} ${source:Package}\n' "${package}" >/tmp/package; \
+        read -r version source </tmp/package; \
+        apt-cache show --no-all-versions "${package}=${version}" >/tmp/package; \
+        sha256=$(sed -n 's/^SHA256: //p' /tmp/package); \
+        [[ "${sha256}" =~ ^[0-9a-f]{64}$ ]]; \
+        echo "${package} ${version} ${source} ${sha256}" >>/tmp/dhi-packages; \
+        dpkg -L "${package}" >/tmp/files; \
+        grep -E '/lib[^/]*\.so$' /tmp/files >/tmp/links || true; \
+        while read -r link; do \
+            rm "${link}"; \
+        done </tmp/links; \
+    done; \
+    rm -rf /var/lib/apt/lists/* /tmp/package /tmp/files /tmp/links
+# libvips' source, fetched as libexif's is, and meson.build must name the
+# tag's release.
+RUN fetch-commit https://github.com/libvips/libvips.git "${LIBVIPS_COMMIT}" "${LIBVIPS_VERSION}" /src/libvips; \
+    grep -Fqx "    version: '${LIBVIPS_VERSION#v}'," /src/libvips/meson.build
+# pkg-config looks in /opt/libvips-deps first, then in DHI's packages, and
+# is asked for every library's static links, so that util-linux's
+# libmount stands in for DHI's, which has no static archive.
+ENV PKG_CONFIG="pkg-config --static" \
+    PKG_CONFIG_LIBDIR=/opt/libvips-deps/lib/pkgconfig:/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+# Each library libvips links, as pkg-config gives it for a static link,
+# must be a static archive, in /opt/libvips-deps or from DHI's packages,
+# or else glibc's, the C++ runtime's or zlib, which stay shared: so a
+# package whose static archive went missing fails here, not at run time.
+# /tmp/archives lists each archive, for the links below and the SBOM.
+# Again, the same shell: hadolint reads the RUN below as POSIX sh after an
+# ENV, which BuildKit does not.
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
+    pkg-config --static --libs-only-l glib-2.0 gio-2.0 gobject-2.0 expat libexif cgif imagequant libjpeg libpng \
+        libwebp libwebpmux libwebpdemux libtiff-4 lcms2 libhwy libheif | tr ' ' '\n' | sed -n 's/^-l//p' | sort -u >/tmp/names; \
+    while read -r name; do \
+        case "${name}" in \
+            c | m | pthread | dl | rt | atomic | stdc++ | z) continue ;; \
+            *) ;; \
+        esac; \
+        if [[ -f "/opt/libvips-deps/lib/lib${name}.a" ]]; then \
+            echo "/opt/libvips-deps/lib/lib${name}.a" >>/tmp/archives; \
+        elif [[ -f "${lib}/lib${name}.a" && ! -e "${lib}/lib${name}.so" ]]; then \
+            echo "${lib}/lib${name}.a" >>/tmp/archives; \
+        else \
+            echo "libvips links -l${name}, which has no static archive, alone, in /opt/libvips-deps or ${lib}" >&2; \
+            exit 1; \
+        fi; \
+    done </tmp/names; \
+    cat /tmp/archives
+# libvips, shared, with every optional library off but those Seerr's
+# image optimiser reaches, so that no library the build image holds can
+# switch a loader or saver on unasked; libvips' own PPM, Analyze and
+# Radiance formats off; its C++ API on; and no modules, introspection,
+# examples or deprecated API. One GLib: libvips.so.42 keeps GLib's,
+# GObject's and GIO's symbols visible, for sharp and libvips-cpp.so.42 to
+# call through it, and hides those of every other archive it links, which
+# --exclude-libs makes local; so libvips-cpp.so.42 links GLib from
+# libvips.so.42 and holds no copy of its own. libvips-cpp.so.42 finds
+# libvips.so.42 beside it, through RUNPATH $ORIGIN. Full RELRO.
+RUN --network=none exclude=(); \
+    while read -r archive; do \
+        case "${archive##*/}" in \
+            libglib-2.0.a | libgobject-2.0.a | libgio-2.0.a) ;; \
+            *) exclude+=("-Wl,--exclude-libs=${archive##*/}") ;; \
+        esac; \
+    done </tmp/archives; \
+    python3 /opt/meson/meson.py setup /tmp/libvips /src/libvips \
+        --prefix=/opt/libvips --libdir=lib --buildtype=release --default-library=shared --wrap-mode=nodownload \
+        -Dauto_features=disabled -Djpeg=enabled -Dpng=enabled -Dwebp=enabled -Dtiff=enabled -Dheif=enabled -Dcgif=enabled \
+        -Dexif=enabled -Dlcms=enabled -Dimagequant=enabled -Dhighway=enabled -Dnsgif=true \
+        -Dppm=false -Danalyze=false -Dradiance=false \
+        -Dcplusplus=true -Dintrospection=disabled -Dmodules=disabled -Dexamples=false -Ddeprecated=false \
+        "-Dc_link_args=-Wl,-z,relro,-z,now ${exclude[*]}" \
+        "-Dcpp_link_args=-Wl,-z,relro,-z,now -Wl,-rpath,\$ORIGIN ${exclude[*]}"; \
+    python3 /opt/meson/meson.py compile -C /tmp/libvips; \
+    python3 /opt/meson/meson.py install -C /tmp/libvips
+# What was built must be exactly variants/libvips-seerr.expect, its build
+# options, libraries, loaders and savers as vips reports them, in every
+# build, a pull request's among them: check-libvips prints the diff to
+# read, and any difference fails the build. vips must report the pinned
+# release.
+COPY --chmod=0755 build/check-libvips.sh /usr/local/bin/check-libvips
+COPY variants/libvips-seerr.expect /tmp/libvips.expect
+RUN LD_LIBRARY_PATH=/opt/libvips/lib check-libvips /opt/libvips/bin/vips /tmp/libvips.expect; \
+    reported=$(LD_LIBRARY_PATH=/opt/libvips/lib /opt/libvips/bin/vips --version); \
+    if [[ "${reported}" != "vips-${LIBVIPS_VERSION#v}" ]]; then \
+        echo "vips reports ${reported}, not vips-${LIBVIPS_VERSION#v}" >&2; \
+        exit 1; \
+    fi
+# The carrier's files, under /out: the two libraries by their sonames,
+# with the unversioned links sharp's link step reads; libvips' headers and
+# GLib's, glibconfig.h among them; and vips.pc and vips-cpp.pc, written
+# here to find everything from where they sit, ${pcfiledir}, and to name
+# no GLib package, whose libraries libvips.so.42 holds: so pkg-config
+# --libs vips-cpp gives -L<carrier>/lib -lvips-cpp -lvips and nothing
+# more, which the build checks with pkg-config reading the carrier's
+# files alone, less the space pkg-config ends each line with.
+# ${pcfiledir}, ${prefix} and ${libdir} are pkg-config's variables, written
+# into the .pc files as they are, not the shell's
+# hadolint ignore=SC2016
+RUN install -D -m 0644 "$(readlink -f /opt/libvips/lib/libvips.so.42)" /out/lib/libvips.so.42; \
+    install -D -m 0644 "$(readlink -f /opt/libvips/lib/libvips-cpp.so.42)" /out/lib/libvips-cpp.so.42; \
+    ln -s libvips.so.42 /out/lib/libvips.so; \
+    ln -s libvips-cpp.so.42 /out/lib/libvips-cpp.so; \
+    install -d /out/include /out/lib/pkgconfig; \
+    cp -R /opt/libvips/include/vips /out/include/vips; \
+    cp -R /usr/include/glib-2.0 /out/include/glib-2.0; \
+    install -m 0644 "/usr/lib/$(gcc -dumpmachine)/glib-2.0/include/glibconfig.h" /out/include/glibconfig.h; \
+    version="${LIBVIPS_VERSION#v}"; \
+    printf '%s\n' 'prefix=${pcfiledir}/../..' 'includedir=${prefix}/include' 'libdir=${prefix}/lib' '' \
+        'Name: vips' 'Description: Image processing library' "Version: ${version}" \
+        'Libs: -L${libdir} -lvips' 'Cflags: -I${includedir} -I${includedir}/glib-2.0' >/out/lib/pkgconfig/vips.pc; \
+    printf '%s\n' 'prefix=${pcfiledir}/../..' 'includedir=${prefix}/include' 'libdir=${prefix}/lib' '' \
+        'Name: vips-cpp' 'Description: C++ API for vips8 image processing library' "Version: ${version}" \
+        'Requires: vips' 'Libs: -L${libdir} -lvips-cpp' 'Cflags: -I${includedir}' >/out/lib/pkgconfig/vips-cpp.pc; \
+    pc=(env PKG_CONFIG_LIBDIR=/out/lib/pkgconfig PKG_CONFIG_PATH= pkg-config); \
+    libs=$("${pc[@]}" --libs vips-cpp | sed 's/ *$//'); \
+    cflags=$("${pc[@]}" --cflags vips-cpp | sed 's/ *$//'); \
+    modversion=$("${pc[@]}" --modversion vips-cpp); \
+    if [[ "${libs}" != "-L/out/lib/pkgconfig/../../lib -lvips-cpp -lvips" \
+        || "${cflags}" != "-I/out/lib/pkgconfig/../../include -I/out/lib/pkgconfig/../../include/glib-2.0" \
+        || "${modversion}" != "${version}" ]]; then \
+        echo "pkg-config gives vips-cpp '${libs}', '${cflags}' and '${modversion}'" >&2; \
+        exit 1; \
+    fi
+# One GLib, checked: libvips-cpp.so.42 defines no symbol of GLib's,
+# GObject's or GIO's, and each it calls libvips.so.42 exports; and
+# libvips.so.42 exports no symbol of any other archive it links. Both are
+# bound at load, and libvips-cpp.so.42 needs libvips.so.42 and finds it
+# through RUNPATH $ORIGIN alone. At least one object of libvips must call
+# the stack protector's check and one a FORTIFY_SOURCE check, so the flags
+# reached its build. One command a line, not joined by &&: bash ignores -e
+# in a loop that is part of an && list. $ORIGIN is the loader's, which
+# readelf prints as it is, not the shell's
+# hadolint ignore=SC2016
+RUN nm -D --defined-only /out/lib/libvips.so.42 | awk '{print $3}' | sort -u >/tmp/vips.exports; \
+    nm -D --defined-only /out/lib/libvips-cpp.so.42 | awk '{print $3}' | sort -u >/tmp/cpp.exports; \
+    nm -D --undefined-only /out/lib/libvips-cpp.so.42 | awk '{print $2}' | sed 's/@.*//' | sort -u >/tmp/cpp.imports; \
+    for archive in /usr/lib/*-linux-gnu/libglib-2.0.a /usr/lib/*-linux-gnu/libgobject-2.0.a /usr/lib/*-linux-gnu/libgio-2.0.a; do \
+        nm -g --defined-only "${archive}" 2>/dev/null | awk 'NF == 3 {print $3}' >>/tmp/glib.symbols; \
+    done; \
+    sort -u -o /tmp/glib.symbols /tmp/glib.symbols; \
+    if comm -12 /tmp/cpp.exports /tmp/glib.symbols | grep . >&2; then \
+        echo "libvips-cpp.so.42 defines GLib's symbols, above: it holds a copy of GLib of its own" >&2; \
+        exit 1; \
+    fi; \
+    if nm /out/lib/libvips-cpp.so.42 | awk 'NF == 3 {print $3}' | sort -u | comm -12 - /tmp/glib.symbols | grep . >&2; then \
+        echo "libvips-cpp.so.42 holds GLib's code, above, hidden: it holds a copy of GLib of its own" >&2; \
+        exit 1; \
+    fi; \
+    comm -12 /tmp/cpp.imports /tmp/glib.symbols >/tmp/cpp.glib; \
+    test -s /tmp/cpp.glib; \
+    if comm -23 /tmp/cpp.glib /tmp/vips.exports | grep . >&2; then \
+        echo "libvips-cpp.so.42 calls GLib's symbols, above, that libvips.so.42 does not export" >&2; \
+        exit 1; \
+    fi; \
+    grep -qx g_object_unref /tmp/vips.exports; \
+    grep -qx g_input_stream_read /tmp/vips.exports; \
+    while read -r archive; do \
+        case "${archive##*/}" in \
+            libglib-2.0.a | libgobject-2.0.a | libgio-2.0.a) continue ;; \
+            *) ;; \
+        esac; \
+        if nm -g --defined-only "${archive}" 2>/dev/null | awk 'NF == 3 {print $3}' | sort -u | comm -12 - /tmp/vips.exports | grep . >&2; then \
+            echo "libvips.so.42 exports symbols of ${archive##*/}, above, which it should hide" >&2; \
+            exit 1; \
+        fi; \
+    done </tmp/archives; \
+    readelf -d /out/lib/libvips-cpp.so.42 >/tmp/dynamic; \
+    grep -Fq '(RUNPATH)            Library runpath: [$ORIGIN]' /tmp/dynamic; \
+    grep -Fq 'Shared library: [libvips.so.42]' /tmp/dynamic; \
+    nm -D --undefined-only /out/lib/libvips.so.42 >/tmp/symbols; \
+    grep -q ' U __stack_chk_fail' /tmp/symbols; \
+    grep -Eq ' U __[a-z]+_chk(@|$)' /tmp/symbols; \
+    rm /tmp/vips.exports /tmp/cpp.exports /tmp/cpp.imports /tmp/glib.symbols /tmp/cpp.glib /tmp/dynamic /tmp/symbols
+# The whole stage is the point: check-elf and the runtime trees it reads
+# sit at fixed paths in it, which the header above spells out
+# hadolint ignore=DL3067
+COPY --from=check-elf / /
+RUN install -d /records \
+    && check-elf /out/lib/libvips.so.42 /lib/libvips.so.42 /out >>/records/needs.txt \
+    && check-elf /out/lib/libvips-cpp.so.42 /lib/libvips-cpp.so.42 /out >>/records/needs.txt
+# The components, and the notices under /doc/libvips/: libvips, at the
+# release LIBVIPS_VERSION names, by its purl, with the commit it was built
+# from, and libnsgif, the GIF decoder libvips' source holds; each library
+# built from source in the libvips-deps stage, by its purl, or dav1d by
+# its CPE, as ffmpeg-servarr gives it, with its commit; each with the
+# licence its own files give, which the build checks they still give, and
+# its licence files as its source has them. And each DHI package whose
+# static archive libvips.so.42 links, by the package URL of that build, at
+# the version dpkg reports, with the SHA-256 of its .deb, and its
+# copyright file, as Debian writes it; its licence is the one that file
+# gives for Files: *, or each it gives when it has no such paragraph, by
+# its SPDX id where the name Debian gives is one, and by that name
+# otherwise. An archive no package or source owns fails the build, as
+# does a package that is not pinned above.
+RUN python3 - "${LIBVIPS_VERSION#v}" "${LIBVIPS_COMMIT}" "${TARGETARCH}" >/records/sbom.cdx.json <<'EOF'
+import json, os, shutil, subprocess, sys, urllib.parse
+version, commit, arch = sys.argv[1:]
+DOC = "/out/doc/libvips"
+
+
+def fail(message):
+    sys.exit(f"ERROR: {message}")
+
+
+def text(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return " ".join(f.read().split())
+
+
+def holds(path, *phrases):
+    body = text(path)
+    missing = [p for p in phrases if p not in body]
+    if missing:
+        fail(f"{path} no longer holds {missing!r}, the terms the SBOM records")
+
+
+def ship(source, name):
+    """Copies the tree of notices at source to DOC/name."""
+    shutil.copytree(source, f"{DOC}/{name}", dirs_exist_ok=True)
+
+
+# Each source-built library, the licence the SBOM gives it, and the file
+# and phrases that hold its terms.
+LGPL21 = ("GNU LESSER GENERAL PUBLIC LICENSE", "Version 2.1, February 1999")
+BSD2 = ("Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:",
+        "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.",
+        "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.")
+MIT = ("Permission is hereby granted, free of charge, to any person obtaining a copy",)
+SOURCES = {
+    "libexif": ("LGPL-2.0-or-later AND LGPL-2.1-or-later", "COPYING", LGPL21),
+    "cgif": ("MIT", "LICENSE", MIT),
+    "libimagequant": ("BSD-2-Clause", "COPYRIGHT", BSD2),
+    "libheif": ("LGPL-3.0-or-later", "COPYING", ("GNU LESSER GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007")),
+    "highway": ("Apache-2.0 OR BSD-3-Clause", "LICENSE", ("dual-licensed under your choice of either the Apache License 2.0 or the BSD 3-Clause License",)),
+    "util-linux": ("LGPL-2.1-or-later", "libmount/COPYING", ("version 2.1 of the License, or (at your option) any later version",)),
+    "dav1d": ("BSD-2-Clause", "COPYING", BSD2),
+}
+DESCRIPTIONS = {
+    "util-linux": "util-linux's libmount and libblkid, linked into libvips.so.42 statically",
+}
+# Debian's licence names, as its copyright files give them, that are SPDX
+# ids or name one exactly.
+SPDX = {
+    "0BSD": "0BSD", "Apache-2.0": "Apache-2.0", "BSD-3-Clause": "BSD-3-Clause", "BSD-3-clause": "BSD-3-Clause",
+    "Expat": "MIT", "MIT": "MIT", "Zlib": "Zlib", "GPL-2+": "GPL-2.0-or-later", "LGPL-2.1+": "LGPL-2.1-or-later",
+}
+
+holds("/src/libvips/LICENSE", *LGPL21)
+holds("/src/libvips/libvips/foreign/libnsgif/COPYING", *MIT)
+os.makedirs(f"{DOC}/libvips/libvips/foreign/libnsgif", exist_ok=True)
+shutil.copyfile("/src/libvips/LICENSE", f"{DOC}/libvips/LICENSE")
+shutil.copyfile("/src/libvips/libvips/foreign/libnsgif/COPYING", f"{DOC}/libvips/libvips/foreign/libnsgif/COPYING")
+pedigree = {"commits": [{"uid": commit, "url": f"https://github.com/libvips/libvips/commit/{commit}"}]}
+components = [
+    {
+        "type": "library",
+        "name": "libvips",
+        "version": version,
+        "purl": f"pkg:github/libvips/libvips@v{version}",
+        "licenses": [{"expression": "LGPL-2.1-or-later"}],
+        "pedigree": pedigree,
+    },
+    {
+        "type": "library",
+        "name": "libnsgif",
+        "version": "unstated",
+        "purl": "pkg:generic/libnsgif",
+        "description": "bundled in libvips, libvips/foreign/libnsgif",
+        "licenses": [{"expression": "MIT"}],
+        "pedigree": pedigree,
+    },
+]
+
+with open("/tmp/archives", encoding="utf-8") as f:
+    archives = [line.strip() for line in f if line.strip()]
+owners = {}
+for archive in archives:
+    if archive.startswith("/opt/libvips-deps/"):
+        continue
+    found = subprocess.run(["dpkg", "-S", archive], capture_output=True, text=True, check=False)
+    if found.returncode != 0:
+        fail(f"no DHI package owns {archive}, which libvips.so.42 links")
+    owners.setdefault(found.stdout.split(":")[0], []).append(os.path.basename(archive))
+
+with open("/tmp/libvips-deps.txt", encoding="utf-8") as f:
+    built = [line.split() for line in f if line.strip()]
+if sorted(name for name, *_ in built) != sorted(SOURCES):
+    fail(f"the libvips-deps stage built {sorted(n for n, *_ in built)}, not {sorted(SOURCES)}")
+for name, lib_version, lib_commit, url in built:
+    licence, notice, phrases = SOURCES[name]
+    notices = f"/opt/libvips-deps/share/doc/{name}"
+    holds(f"{notices}/{notice}", *phrases)
+    ship(notices, name)
+    component = {
+        "type": "library",
+        "name": name,
+        "version": lib_version,
+        "description": DESCRIPTIONS.get(name, f"{name}, linked into libvips.so.42 statically"),
+        "licenses": [{"expression": licence}],
+    }
+    if name == "dav1d":
+        component["cpe"] = f"cpe:2.3:a:videolan:dav1d:{lib_version}:*:*:*:*:*:*:*"
+        component["pedigree"] = {"commits": [{"uid": lib_commit, "url": f"{url}/-/commit/{lib_commit}"}]}
+    else:
+        owner_repo = url.removeprefix("https://github.com/")
+        tag = "" if name == "highway" else "v"
+        component["purl"] = f"pkg:github/{owner_repo.lower()}@{tag}{lib_version}"
+        component["pedigree"] = {"commits": [{"uid": lib_commit, "url": f"{url}/commit/{lib_commit}"}]}
+    components.append(component)
+
+
+def licence(path):
+    """The licences of a Debian copyright file: Files: *'s, or every one."""
+    with open(path, encoding="utf-8") as f:
+        paragraphs = f.read().split("\n\n")
+    names = []
+    for paragraph in paragraphs:
+        fields = dict(line.split(": ", 1) for line in paragraph.splitlines() if ": " in line and not line.startswith(" "))
+        name = fields.get("License", "").split("\n")[0].strip()
+        if fields.get("Files") == "*" and name:
+            return [name]
+        if "Files" in fields and name and name not in names:
+            names.append(name)
+    if not names:
+        fail(f"{path} gives no licence for any file")
+    return names
+
+
+with open("/tmp/dhi-packages", encoding="utf-8") as f:
+    installed = {line.split()[0]: line.split()[1:] for line in f if line.strip()}
+for package in sorted(owners):
+    if package not in installed:
+        fail(f"{package} holds {owners[package]}, which libvips.so.42 links, and is not one of the packages the stage pins")
+    pkg_version, source, sha256 = installed[package]
+    path = os.path.realpath(f"/usr/share/doc/{package}/copyright")
+    os.makedirs(f"{DOC}/{package}", exist_ok=True)
+    shutil.copyfile(path, f"{DOC}/{package}/copyright")
+    licences = [{"license": {"id": SPDX[n]}} if n in SPDX else {"license": {"name": n}} for n in licence(path)]
+    quoted = urllib.parse.quote(pkg_version, safe="")
+    components.append({
+        "type": "library",
+        "name": package,
+        "version": pkg_version,
+        "purl": f"pkg:deb/dhi/{package}@{quoted}?arch={arch}&distro=dhi-13&upstream={source}",
+        "description": f"DHI's {package}, whose {', '.join(sorted(owners[package]))} link into libvips.so.42 statically",
+        "licenses": licences,
+        "hashes": [{"alg": "SHA-256", "content": sha256}],
+    })
+json.dump({"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "components": components}, sys.stdout, indent=2)
+print()
+EOF
+
+FROM libvips-seerr AS libvips-seerr-records
+ARG PACKAGE
+ARG TAG
+ARG TARGETARCH
+ARG TOOLCHAIN_IMAGE
+ARG RECIPE_SHA256
+COPY --chmod=0755 build/records.sh /tmp/records.sh
+RUN /tmp/records.sh
+
+FROM scratch AS libvips-seerr-carrier
+COPY --from=libvips-seerr /out/ /
+COPY --from=libvips-seerr-records /records/ /records/
+LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
+      org.opencontainers.image.description="libvips' libvips.so.42 and libvips-cpp.so.42 for Seerr's sharp, with their image libraries linked in, built from source on Docker Hardened Images, for an image to copy by digest"

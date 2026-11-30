@@ -8,6 +8,7 @@
 package build
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"os"
@@ -434,6 +435,130 @@ func TestManifestTestdataIsWhatRecordsWrites(t *testing.T) {
 	for l := range strings.Lines(string(needs)) {
 		if !line.MatchString(strings.TrimSuffix(l, "\n")) {
 			t.Errorf("the manifest's testdata needs.txt holds %q, not a line check-elf prints", l)
+		}
+	}
+}
+
+// stubVips stands in for the built vips: asked for --vips-config, it
+// prints config.txt beside it, and for -l foreign foreign.txt, as vips
+// prints them; it fails when the file it would print is absent, and on any
+// other call.
+const stubVips = `#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+case "$*" in
+--vips-config) cat "${here}/config.txt" ;;
+"-l foreign") cat "${here}/foreign.txt" ;;
+*) exit 3 ;;
+esac
+`
+
+const (
+	vipsConfig = "enable modules: false\nGIF save with cgif: true\n"
+	// vipsForeign is a cut of what vips -l foreign prints: each line names
+	// a class, its nickname, then a description and flags.
+	vipsForeign = "    VipsForeign (foreign), load and save image files, priority=0\n" +
+		"      VipsForeignLoad (load), loaders, priority=0\n" +
+		"          VipsForeignLoadPngBuffer (pngload_buffer), load png from buffer, priority=200, is_a_buffer, header, load\n" +
+		"      VipsForeignSave (save), savers, priority=0, \n" +
+		"          VipsForeignSaveCgifBuffer (gifsave_buffer), save as gif, nocache (.gif), priority=0, rgb alpha \n"
+	// vipsExpect is what check-libvips holds that output to.
+	vipsExpect = vipsConfig + "foreign:\n" +
+		"    VipsForeign (foreign)\n" +
+		"      VipsForeignLoad (load)\n" +
+		"          VipsForeignLoadPngBuffer (pngload_buffer)\n" +
+		"      VipsForeignSave (save)\n" +
+		"          VipsForeignSaveCgifBuffer (gifsave_buffer)\n"
+)
+
+func TestCheckLibvips(t *testing.T) {
+	t.Parallel()
+	noGifsave := strings.Replace(vipsForeign, "          VipsForeignSaveCgifBuffer (gifsave_buffer), save as gif, nocache (.gif), priority=0, rgb alpha \n", "", 1)
+	tests := []struct {
+		name string
+		// config and foreign replace what the stub prints, and noConfig and
+		// noForeign make that call fail.
+		config, foreign     *string
+		noConfig, noForeign bool
+		// expect replaces the .expect, and noExpect leaves none.
+		expect   *string
+		noExpect bool
+		// want are the ERROR lines, by a part of each; diff, a line the
+		// printed diff must hold.
+		want []string
+		diff string
+	}{
+		{name: "ok"},
+		// A description or flags reworded upstream do not count.
+		{name: "a-description-reworded", foreign: new(strings.ReplaceAll(vipsForeign, "save as gif", "write a GIF"))},
+		{name: "a-saver-missing", foreign: new(noGifsave), want: []string{"is not"}, diff: "-          VipsForeignSaveCgifBuffer (gifsave_buffer)"},
+		{
+			name: "a-loader-more", want: []string{"is not"}, diff: "+          VipsForeignLoadSvgBuffer (svgload_buffer)",
+			foreign: new(vipsForeign + "          VipsForeignLoadSvgBuffer (svgload_buffer), load svg, priority=0\n"),
+		},
+		{name: "an-option-changed", config: new(strings.Replace(vipsConfig, "cgif: true", "cgif: false", 1)), want: []string{"is not"}, diff: "+GIF save with cgif: false"},
+		{name: "an-expect-stale", expect: new(vipsExpect + "extra\n"), want: []string{"is not"}, diff: "-extra"},
+		{name: "no-expect", noExpect: true, want: []string{"does not exist"}},
+		{name: "config-failing", noConfig: true, want: []string{"vips --vips-config failed"}},
+		{name: "foreign-failing", noForeign: true, want: []string{"vips -l foreign failed"}},
+		{name: "every-fault", noExpect: true, noConfig: true, noForeign: true, want: []string{"does not exist", "vips --vips-config failed", "vips -l foreign failed"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			vips := filepath.Join(dir, "bin", "vips")
+			write(t, vips, stubVips)
+			if err := os.Chmod(vips, 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
+				t.Fatal(err)
+			}
+			if !tt.noConfig {
+				write(t, filepath.Join(dir, "bin", "config.txt"), *cmp.Or(tt.config, new(vipsConfig)))
+			}
+			if !tt.noForeign {
+				write(t, filepath.Join(dir, "bin", "foreign.txt"), *cmp.Or(tt.foreign, new(vipsForeign)))
+			}
+			expectFile := filepath.Join(dir, "libvips-x.expect")
+			if !tt.noExpect {
+				write(t, expectFile, *cmp.Or(tt.expect, new(vipsExpect)))
+			}
+
+			r := run(t, "check-libvips", []string{vips, expectFile}, nil)
+			if len(tt.want) == 0 {
+				if r.code != 0 {
+					t.Fatalf("check-libvips.sh exited %d:\n%s", r.code, r.stderr)
+				}
+				return
+			}
+			if r.code != 1 {
+				t.Fatalf("check-libvips.sh exited %d, want 1 naming %q:\n%s", r.code, tt.want, r.stderr)
+			}
+			lines := r.errorLines()
+			if len(lines) != len(tt.want) {
+				t.Fatalf("check-libvips.sh printed %d ERROR lines, want %d (%q):\n%s", len(lines), len(tt.want), tt.want, r.stderr)
+			}
+			for i, part := range tt.want {
+				if !strings.Contains(lines[i], part) {
+					t.Errorf("ERROR line %d is %q, want it to name %q", i+1, lines[i], part)
+				}
+			}
+			if tt.diff != "" && !strings.Contains(r.stderr, "\n"+tt.diff+"\n") {
+				t.Errorf("check-libvips.sh printed no diff line %q:\n%s", tt.diff, r.stderr)
+			}
+		})
+	}
+}
+
+// TestCheckLibvipsUsage checks that a wrong call is a usage error, not a
+// failed check.
+func TestCheckLibvipsUsage(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"one argument":    {"one"},
+		"three arguments": {"one", "two", "three"},
+	} {
+		if r := run(t, "check-libvips", args, nil); r.code != 2 {
+			t.Errorf("check-libvips.sh with %s exited %d, want 2", name, r.code)
 		}
 	}
 }

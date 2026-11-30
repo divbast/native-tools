@@ -1,0 +1,113 @@
+enable debug: false
+enable deprecated: false
+enable modules: false
+enable C++ binding: true
+enable RAD load/save: false
+enable Analyze7 load: false
+enable PPM load/save: false
+enable GIF load: true
+FFTs with fftw: false
+SIMD support with libhwy: true
+ICC profile support with lcms2: true
+deflate compression with zlib: false
+text rendering with pangocairo: false
+font file support with fontconfig: false
+EXIF metadata support with libexif: true
+JPEG load/save with libjpeg: true
+UHDR load/save with libuhdr: false
+JXL load/save with libjxl: false (dynamic module: false)
+JPEG2000 load/save with OpenJPEG: false
+PNG load/save with libpng: true
+image quantisation with imagequant: true
+TIFF load/save with libtiff-4: true
+image pyramid save with libarchive: false
+HEIC/AVIF load/save with libheif: true (dynamic module: false)
+WebP load/save with libwebp: true
+PDF load with PDFium or Poppler: false (dynamic module: false)
+SVG load with librsvg: false
+EXR load with OpenEXR: false
+WSI load with OpenSlide: false (dynamic module: false)
+Matlab load with Matio: false
+NIfTI load/save with libnifti: false
+FITS load/save with cfitsio: false
+GIF save with cgif: true
+RAW load with libraw: false
+Magick load/save with MagickCore: false (dynamic module: false)
+foreign:
+    VipsForeign (foreign)
+      VipsForeignLoad (load)
+        VipsForeignLoadCsv (csvload_base)
+          VipsForeignLoadCsvFile (csvload)
+          VipsForeignLoadCsvSource (csvload_source)
+        VipsForeignLoadMatrix (matrixload_base)
+          VipsForeignLoadMatrixFile (matrixload)
+          VipsForeignLoadMatrixSource (matrixload_source)
+        VipsForeignLoadRaw (rawload)
+        VipsForeignLoadVips (vipsload_base)
+          VipsForeignLoadVipsFile (vipsload)
+          VipsForeignLoadVipsSource (vipsload_source)
+        VipsForeignLoadNsgif (gifload_base)
+          VipsForeignLoadNsgifFile (gifload)
+          VipsForeignLoadNsgifBuffer (gifload_buffer)
+          VipsForeignLoadNsgifSource (gifload_source)
+        VipsForeignLoadPng (pngload_base)
+          VipsForeignLoadPngFile (pngload)
+          VipsForeignLoadPngBuffer (pngload_buffer)
+          VipsForeignLoadPngSource (pngload_source)
+        VipsForeignLoadJpeg (jpegload_base)
+          VipsForeignLoadJpegFile (jpegload)
+          VipsForeignLoadJpegBuffer (jpegload_buffer)
+          VipsForeignLoadJpegSource (jpegload_source)
+        VipsForeignLoadWebp (webpload_base)
+          VipsForeignLoadWebpFile (webpload)
+          VipsForeignLoadWebpBuffer (webpload_buffer)
+          VipsForeignLoadWebpSource (webpload_source)
+        VipsForeignLoadTiff (tiffload_base)
+          VipsForeignLoadTiffFile (tiffload)
+          VipsForeignLoadTiffBuffer (tiffload_buffer)
+          VipsForeignLoadTiffSource (tiffload_source)
+        VipsForeignLoadHeif (heifload_base)
+          VipsForeignLoadHeifFile (heifload)
+          VipsForeignLoadHeifBuffer (heifload_buffer)
+          VipsForeignLoadHeifSource (heifload_source)
+      VipsForeignSave (save)
+        VipsForeignSaveCsv (csvsave_base)
+          VipsForeignSaveCsvFile (csvsave)
+          VipsForeignSaveCsvTarget (csvsave_target)
+        VipsForeignSaveMatrix (matrixsave_base)
+          VipsForeignSaveMatrixFile (matrixsave)
+          VipsForeignSaveMatrixTarget (matrixsave_target)
+          VipsForeignPrintMatrix (matrixprint)
+        VipsForeignSaveRaw (rawsave_base)
+          VipsForeignSaveRawFile (rawsave)
+          VipsForeignSaveRawBuffer (rawsave_buffer)
+          VipsForeignSaveRawTarget (rawsave_target)
+        VipsForeignSaveVips (vipssave_base)
+          VipsForeignSaveVipsFile (vipssave)
+          VipsForeignSaveVipsTarget (vipssave_target)
+        VipsForeignSaveCgif (gifsave_base)
+          VipsForeignSaveCgifFile (gifsave)
+          VipsForeignSaveCgifBuffer (gifsave_buffer)
+          VipsForeignSaveCgifTarget (gifsave_target)
+        VipsForeignSavePng (pngsave_base)
+          VipsForeignSavePngFile (pngsave)
+          VipsForeignSavePngBuffer (pngsave_buffer)
+          VipsForeignSavePngTarget (pngsave_target)
+        VipsForeignSaveJpeg (jpegsave_base)
+          VipsForeignSaveJpegFile (jpegsave)
+          VipsForeignSaveJpegBuffer (jpegsave_buffer)
+          VipsForeignSaveJpegTarget (jpegsave_target)
+          VipsForeignSaveJpegMime (jpegsave_mime)
+        VipsForeignSaveWebp (webpsave_base)
+          VipsForeignSaveWebpFile (webpsave)
+          VipsForeignSaveWebpBuffer (webpsave_buffer)
+          VipsForeignSaveWebpTarget (webpsave_target)
+          VipsForeignSaveWebpMime (webpsave_mime)
+        VipsForeignSaveTiff (tiffsave_base)
+          VipsForeignSaveTiffFile (tiffsave)
+          VipsForeignSaveTiffBuffer (tiffsave_buffer)
+          VipsForeignSaveTiffTarget (tiffsave_target)
+        VipsForeignSaveHeif (heifsave_base)
+          VipsForeignSaveHeifFile (heifsave)
+          VipsForeignSaveHeifBuffer (heifsave_buffer)
+          VipsForeignSaveHeifTarget (heifsave_target)

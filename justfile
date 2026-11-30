@@ -70,7 +70,9 @@ build-variant VARIANT:
 # to variants/VARIANT.expect, a TLS it builds to verifying the peer by
 # default and, where its stage asks, its muxers to one for .mka, or a
 # build of ffprobe alone to ffprobe's lists and no ffmpeg, and prints the
-# diff to read when the lists differ. A mediainfo variant's stage runs build/check-mediainfo.sh, and
+# diff to read when the lists differ. A libvips variant's stage runs
+# build/check-libvips.sh, which holds what vips reports it was built with
+# to variants/VARIANT.expect. A mediainfo variant's stage runs build/check-mediainfo.sh, and
 # this then runs mediainfo and loads libmediainfo.so.0 through ctypes again
 # in the Python 3.13 runtime, from /usr/local/mediainfo, where knowit looks
 # for them. A variant with no check is refused before anything is built.
@@ -79,14 +81,14 @@ check-variant VARIANT:
     set -euo pipefail
     VARIANT={{ quote(VARIANT) }}
     case "${VARIANT}" in
-    ffmpeg-* | mediainfo-*) ;;
+    ffmpeg-* | libvips-* | mediainfo-*) ;;
     *)
         echo "check-variant: no check for ${VARIANT}" >&2
         exit 1
         ;;
     esac
     {{ just_executable() }} build-variant "${VARIANT}"
-    if [[ "${VARIANT}" == ffmpeg-* ]]; then
+    if [[ "${VARIANT}" == ffmpeg-* || "${VARIANT}" == libvips-* ]]; then
         echo "check-variant: ${VARIANT}'s build holds it to variants/${VARIANT}.expect, and passed"
         exit 0
     fi

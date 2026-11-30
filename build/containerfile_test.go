@@ -319,21 +319,25 @@ func TestFFmpegStagesDeclareEveryList(t *testing.T) {
 	}
 }
 
-// libvipsDep is one source libvips' dependencies are built from: its
-// GitHub repository, and the stage that fetches it.
-type libvipsDep struct{ repo, stage string }
+// libvipsDep is one source the libvips carrier is built from: its GitHub
+// repository, the stage that fetches it, and the stage that one is FROM.
+type libvipsDep struct{ repo, stage, from string }
 
-// libvipsDeps are the sources libvips' dependencies are built from, each
-// by the pin pair <NAME>_VERSION and <NAME>_COMMIT: the libraries the
-// libvips-deps stage builds, and CMake, which the cmake stage builds for
+// libvipsDeps are the sources the libvips carrier is built from, each by
+// the pin pair <NAME>_VERSION and <NAME>_COMMIT: libvips itself, which the
+// libvips-seerr stage builds on the libvips-deps stage; the libraries the
+// libvips-deps stage builds; and CMake, which the cmake stage builds for
 // libheif's build. dav1d is not among them: the libvips-deps stage copies
 // it in from the dav1d stage, which builds it from its own pins.
 var libvipsDeps = map[string]libvipsDep{
-	"LIBEXIF":    {"libexif/libexif", "libvips-deps"},
-	"CGIF":       {"dloebl/cgif", "libvips-deps"},
-	"IMAGEQUANT": {"lovell/libimagequant", "libvips-deps"},
-	"LIBHEIF":    {"strukturag/libheif", "libvips-deps"},
-	"CMAKE":      {"Kitware/CMake", "cmake"},
+	"LIBVIPS":    {"libvips/libvips", "libvips-seerr", "libvips-deps"},
+	"LIBEXIF":    {"libexif/libexif", "libvips-deps", "toolchain"},
+	"CGIF":       {"dloebl/cgif", "libvips-deps", "toolchain"},
+	"IMAGEQUANT": {"lovell/libimagequant", "libvips-deps", "toolchain"},
+	"LIBHEIF":    {"strukturag/libheif", "libvips-deps", "toolchain"},
+	"HIGHWAY":    {"google/highway", "libvips-deps", "toolchain"},
+	"UTIL_LINUX": {"util-linux/util-linux", "libvips-deps", "toolchain"},
+	"CMAKE":      {"Kitware/CMake", "cmake", "toolchain"},
 }
 
 // customManager is what libvipsDepsProblems reads of a custom manager of
@@ -342,13 +346,37 @@ type customManager struct {
 	MatchStrings    []string `json:"matchStrings"`
 	DepNameTemplate string   `json:"depNameTemplate"`
 	Datasource      string   `json:"datasourceTemplate"`
+	Versioning      string   `json:"versioningTemplate"`
+}
+
+// stableOnly reports whether versioning, a custom manager's
+// versioningTemplate, is a regex: versioning anchored at both ends that
+// reads tag, the release the Containerfile pins, and none of the shapes a
+// prerelease of it takes.
+func stableOnly(versioning, tag string) bool {
+	pattern, ok := strings.CutPrefix(versioning, "regex:")
+	if !ok || !strings.HasPrefix(pattern, "^") || !strings.HasSuffix(pattern, "$") {
+		return false
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil || !re.MatchString(tag) {
+		return false
+	}
+	for _, prerelease := range []string{"-rc1", "rc1", "-alpha1", "-beta1", "-devel", "-dev", ".rc1"} {
+		if re.MatchString(tag + prerelease) {
+			return false
+		}
+	}
+	return true
 }
 
 // libvipsDepsProblems reports each source of libvipsDeps whose pins are
-// not adjacent, a tag then the commit it names; whose stage, FROM
-// toolchain, does not declare both and fetch through fetch-commit from its
-// repository, by that commit and that tag; or whose pins no custom manager
-// of renovate.json reads, as one pair from that repository's tags. And it
+// not adjacent, a tag then the commit it names; whose stage, FROM the
+// stage libvipsDeps names, does not declare both and fetch through
+// fetch-commit from its repository, by that commit and that tag; or whose
+// pins no custom manager of renovate.json reads, as one pair from that
+// repository's tags, with a versioning that reads the pinned tag and no
+// prerelease of it. And it
 // reports a libvips-deps stage that does not copy dav1d in from the dav1d
 // stage, or CMake from the cmake stage.
 func libvipsDepsProblems(containerfile, renovate string) []string {
@@ -360,14 +388,14 @@ func libvipsDepsProblems(containerfile, renovate string) []string {
 		return []string{fmt.Sprintf("renovate.json does not parse: %v", err)}
 	}
 	all := stages(containerfile)
-	find := func(name string) (stage, bool) {
-		at := slices.IndexFunc(all, func(s stage) bool { return s.name == name && s.from == "toolchain" })
+	find := func(name, from string) (stage, bool) {
+		at := slices.IndexFunc(all, func(s stage) bool { return s.name == name && s.from == from })
 		if at < 0 {
 			return stage{}, false
 		}
 		return all[at], true
 	}
-	deps, ok := find("libvips-deps")
+	deps, ok := find("libvips-deps", "toolchain")
 	if !ok {
 		return []string{"the Containerfile has no stage FROM toolchain AS libvips-deps"}
 	}
@@ -376,35 +404,38 @@ func libvipsDepsProblems(containerfile, renovate string) []string {
 			problems = append(problems, fmt.Sprintf("the libvips-deps stage has no %s<dest>", copied))
 		}
 	}
-	pair := regexp.MustCompile(`(?m)^ARG ([A-Z0-9]+)_VERSION=(\S+)\nARG ([A-Z0-9]+)_COMMIT=([0-9a-f]{40})$`)
-	pinned := map[string]bool{}
+	pair := regexp.MustCompile(`(?m)^ARG ([A-Z0-9_]+)_VERSION=(\S+)\nARG ([A-Z0-9_]+)_COMMIT=([0-9a-f]{40})$`)
+	pinned := map[string]string{}
 	for _, m := range pair.FindAllStringSubmatch(containerfile, -1) {
 		if m[1] == m[3] {
-			pinned[m[1]] = true
+			pinned[m[1]] = m[2]
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(libvipsDeps)) {
-		repo := libvipsDeps[name].repo
+		dep := libvipsDeps[name]
+		repo := dep.repo
 		version, commit := name+"_VERSION", name+"_COMMIT"
-		if !pinned[name] {
+		tag, ok := pinned[name]
+		if !ok {
 			problems = append(problems, fmt.Sprintf("the Containerfile has no ARG %s=<tag> with ARG %s=<commit> on the line beneath it", version, commit))
 		}
-		s, ok := find(libvipsDeps[name].stage)
+		s, ok := find(dep.stage, dep.from)
 		switch {
 		case !ok:
-			problems = append(problems, "the Containerfile has no stage FROM toolchain AS "+libvipsDeps[name].stage)
+			problems = append(problems, fmt.Sprintf("the Containerfile has no stage FROM %s AS %s", dep.from, dep.stage))
 		case !slices.Contains(s.lines, "ARG "+version) || !slices.Contains(s.lines, "ARG "+commit):
 			problems = append(problems, fmt.Sprintf("the %s stage does not declare ARG %s and ARG %s", s.name, version, commit))
 		}
 		fetch := fmt.Sprintf(`fetch-commit https://github.com/%s.git "${%s}" "${%s}" `, repo, commit, version)
 		if !strings.Contains(strings.Join(s.lines, "\n"), fetch) {
-			problems = append(problems, fmt.Sprintf("the %s stage does not run %s<dest>", libvipsDeps[name].stage, fetch))
+			problems = append(problems, fmt.Sprintf("the %s stage does not run %s<dest>", dep.stage, fetch))
 		}
 		want := fmt.Sprintf(`ARG %s=(?<currentValue>\S+)\nARG %s=(?<currentDigest>[0-9a-f]{40})`, version, commit)
 		if !slices.ContainsFunc(config.CustomManagers, func(m customManager) bool {
-			return slices.Equal(m.MatchStrings, []string{want}) && m.DepNameTemplate == repo && m.Datasource == "github-tags"
+			return slices.Equal(m.MatchStrings, []string{want}) && m.DepNameTemplate == repo && m.Datasource == "github-tags" &&
+				stableOnly(m.Versioning, tag)
 		}) {
-			problems = append(problems, fmt.Sprintf("renovate.json has no custom manager matching %q from %s's github-tags", want, repo))
+			problems = append(problems, fmt.Sprintf("renovate.json has no custom manager matching %q from %s's github-tags whose versioning reads %s and no prerelease of it", want, repo, tag))
 		}
 	}
 	return problems
@@ -438,11 +469,135 @@ func TestLibvipsDepsPinned(t *testing.T) {
 		"cmake fetched elsewhere": {
 			strings.Replace(containerfile, "FROM toolchain AS cmake", "FROM toolchain AS cmake-build", 1), renovate,
 		},
+		"libvips built elsewhere": {
+			strings.Replace(containerfile, "FROM libvips-deps AS libvips-seerr\n", "FROM toolchain AS libvips-seerr\n", 1), renovate,
+		},
+		"a manager admitting release candidates": {
+			containerfile, strings.Replace(renovate,
+				`"depNameTemplate": "strukturag/libheif",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"`,
+				`"depNameTemplate": "strukturag/libheif",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(-rc\\d+)?$"`, 1),
+		},
+		"a manager unanchored": {
+			containerfile, strings.Replace(renovate,
+				`"versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG HIGHWAY_VERSION`,
+				`"versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)",
+      "autoReplaceStringTemplate": "ARG HIGHWAY_VERSION`, 1),
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			if len(libvipsDepsProblems(mutant[0], mutant[1])) == 0 {
 				t.Error("passes " + name)
+			}
+		})
+	}
+}
+
+// libvipsOptions are the meson options the libvips-seerr stage must set,
+// and libvipsOn those of them that switch something on: each loader,
+// saver and library that Seerr's image optimiser can reach, and libvips'
+// C++ API, which sharp links. Every other feature is off through
+// -Dauto_features=disabled, so a new library in the build image can never
+// switch a loader on, and the built-in formats that need no library and
+// that Seerr never reads are off by name.
+var (
+	libvipsOn = []string{
+		"-Dcgif=enabled", "-Dcplusplus=true", "-Dexif=enabled", "-Dheif=enabled", "-Dhighway=enabled", "-Dimagequant=enabled",
+		"-Djpeg=enabled", "-Dlcms=enabled", "-Dnsgif=true", "-Dpng=enabled", "-Dtiff=enabled", "-Dwebp=enabled",
+	}
+	libvipsOff = []string{
+		"-Dauto_features=disabled", "-Danalyze=false", "-Ddeprecated=false", "-Dexamples=false", "-Dintrospection=disabled",
+		"-Dmodules=disabled", "-Dppm=false", "-Dradiance=false",
+	}
+)
+
+// libvipsOptionProblems reports a libvips-seerr stage that does not run
+// meson setup exactly once, shared, with every option of libvipsOff, and
+// with exactly libvipsOn of the options that switch something on.
+func libvipsOptionProblems(containerfile string) []string {
+	all := stages(containerfile)
+	at := slices.IndexFunc(all, func(s stage) bool { return s.name == "libvips-seerr" })
+	if at < 0 {
+		return []string{"the Containerfile has no stage libvips-seerr"}
+	}
+	var setups [][]string
+	var run []string
+	for _, line := range all[at].lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		run = append(run, strings.Fields(strings.TrimSuffix(trimmed, "\\"))...)
+		if strings.HasSuffix(trimmed, "\\") {
+			continue
+		}
+		if i := slices.Index(run, "setup"); i > 0 && strings.HasSuffix(run[i-1], "meson.py") {
+			setups = append(setups, run[i:])
+		}
+		run = nil
+	}
+	if len(setups) != 1 {
+		return []string{fmt.Sprintf("the libvips-seerr stage runs meson setup %d times, not once", len(setups))}
+	}
+	var problems []string
+	on, off := map[string]bool{}, map[string]bool{}
+	shared := false
+	for _, arg := range setups[0] {
+		arg = strings.Trim(arg, `"';`)
+		switch {
+		case arg == "--default-library=shared":
+			shared = true
+		case strings.HasPrefix(arg, "-D") && (strings.HasSuffix(arg, "=enabled") || strings.HasSuffix(arg, "=true")):
+			on[arg] = true
+		case strings.HasPrefix(arg, "-D") && (strings.HasSuffix(arg, "=disabled") || strings.HasSuffix(arg, "=false")):
+			off[arg] = true
+		}
+	}
+	if !shared {
+		problems = append(problems, "the libvips-seerr stage's meson setup does not set --default-library=shared")
+	}
+	if got := slices.Sorted(maps.Keys(on)); !slices.Equal(got, libvipsOn) {
+		problems = append(problems, fmt.Sprintf("the libvips-seerr stage's meson setup switches on %q, not exactly %q", got, libvipsOn))
+	}
+	for _, want := range libvipsOff {
+		if !off[want] {
+			problems = append(problems, "the libvips-seerr stage's meson setup does not set "+want)
+		}
+	}
+	return problems
+}
+
+// TestLibvipsAutoFeaturesDisabled checks libvipsOptionProblems against the
+// Containerfile, and against the stage written each way it refuses.
+func TestLibvipsAutoFeaturesDisabled(t *testing.T) {
+	t.Parallel()
+	containerfile := read(t, "../Containerfile")
+	for _, problem := range libvipsOptionProblems(containerfile) {
+		t.Error(problem)
+	}
+	for name, mutant := range map[string]string{
+		"auto features on":  strings.Replace(containerfile, "-Dauto_features=disabled", "-Dauto_features=auto", 1),
+		"no auto features":  strings.Replace(containerfile, "-Dauto_features=disabled ", "", 1),
+		"no cgif":           strings.Replace(containerfile, "-Dcgif=enabled ", "", 1),
+		"svg on":            strings.Replace(containerfile, "-Dcgif=enabled ", "-Dcgif=enabled -Drsvg=enabled ", 1),
+		"nsgif off":         strings.Replace(containerfile, "-Dnsgif=true", "-Dnsgif=false", 1),
+		"ppm on":            strings.Replace(containerfile, "-Dppm=false ", "", 1),
+		"static":            strings.Replace(containerfile, "--default-library=shared", "--default-library=static", 1),
+		"no stage":          strings.Replace(containerfile, "AS libvips-seerr\n", "AS libvips-build\n", 1),
+		"meson setup twice": strings.Replace(containerfile, "FROM libvips-deps AS libvips-seerr\n", "FROM libvips-deps AS libvips-seerr\nRUN python3 /opt/meson/meson.py setup /tmp/x /src/x\n", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if mutant == containerfile {
+				t.Fatal("the mutant is the Containerfile unchanged: its edit no longer applies")
+			}
+			if len(libvipsOptionProblems(mutant)) == 0 {
+				t.Error("passes a stage with " + name)
 			}
 		})
 	}
