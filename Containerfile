@@ -1300,8 +1300,8 @@ RUN if find /opt/libvips-deps -name '*.so*' | grep . >&2; then \
         echo "libheif has the decoders '${decoders}', not 'dav1d', and the encoders '${encoders}', not 'mask'" >&2; \
         exit 1; \
     fi; \
-    if nm -A /opt/libvips-deps/lib/libheif.a /opt/libvips-deps/lib/libmount.a /opt/libvips-deps/lib/libblkid.a \
-        | grep -Ew 'U (dlopen|dlmopen)' >&2; then \
+    nm -A /opt/libvips-deps/lib/libheif.a /opt/libvips-deps/lib/libmount.a /opt/libvips-deps/lib/libblkid.a >/tmp/symbols; \
+    if grep -Ew 'U (dlopen|dlmopen)' /tmp/symbols >&2; then \
         echo "libheif, libmount or libblkid imports dlopen, above: it would load a library at run time" >&2; \
         exit 1; \
     fi; \
@@ -1408,8 +1408,11 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
 # call through it, and hides those of every other archive it links, which
 # --exclude-libs makes local; so libvips-cpp.so.42 links GLib from
 # libvips.so.42 and holds no copy of its own. libvips-cpp.so.42 finds
-# libvips.so.42 beside it, through RUNPATH $ORIGIN. Full RELRO.
-RUN --network=none exclude=(); \
+# libvips.so.42 beside it, through RUNPATH $ORIGIN. Full RELRO. Each C++
+# link writes its linker map to /tmp/maps/, which says which members of
+# which archives went in.
+RUN --network=none install -d /tmp/maps; \
+    exclude=(); \
     while read -r archive; do \
         case "${archive##*/}" in \
             libglib-2.0.a | libgobject-2.0.a | libgio-2.0.a) ;; \
@@ -1423,9 +1426,27 @@ RUN --network=none exclude=(); \
         -Dppm=false -Danalyze=false -Dradiance=false \
         -Dcplusplus=true -Dintrospection=disabled -Dmodules=disabled -Dexamples=false -Ddeprecated=false \
         "-Dc_link_args=-Wl,-z,relro,-z,now ${exclude[*]}" \
-        "-Dcpp_link_args=-Wl,-z,relro,-z,now -Wl,-rpath,\$ORIGIN ${exclude[*]}"; \
+        "-Dcpp_link_args=-Wl,-z,relro,-z,now -Wl,-rpath,\$ORIGIN -Wl,-Map=/tmp/maps/ ${exclude[*]}"; \
     python3 /opt/meson/meson.py compile -C /tmp/libvips; \
     python3 /opt/meson/meson.py install -C /tmp/libvips
+# The archives the link took members from, as libvips.so.42's linker map
+# lists them, go to /tmp/linked, for the checks and the SBOM below:
+# libvips' own, which it links whole, are not among them. libvips-cpp.so.42
+# must take members from no archive at all, so it holds no copy of
+# anything libvips.so.42 holds.
+RUN maps=(/tmp/maps/libvips.so.42.*.map); \
+    cpp=(/tmp/maps/libvips-cpp.so.42.*.map); \
+    test "${#maps[@]}" -eq 1 -a -f "${maps[0]}" -a "${#cpp[@]}" -eq 1 -a -f "${cpp[0]}"; \
+    included='/^Archive member included/ {f = 1; next} /^(Discarded input sections|Allocating common symbols|Memory Configuration)/ {f = 0} f'; \
+    awk "${included}" "${maps[0]}" >/tmp/members; \
+    grep -oE '^/[^ (]+\.a' /tmp/members | sort -u >/tmp/linked; \
+    awk "${included}" "${cpp[0]}" >/tmp/members; \
+    if grep -E '^/[^ (]+\.a' /tmp/members >&2; then \
+        echo "libvips-cpp.so.42 took members of the archives above: it holds a copy of its own" >&2; \
+        exit 1; \
+    fi; \
+    rm /tmp/members; \
+    cat /tmp/linked
 # What was built must be exactly variants/libvips-seerr.expect, its build
 # options, libraries, loaders and savers as vips reports them, in every
 # build, a pull request's among them: check-libvips prints the diff to
@@ -1482,27 +1503,32 @@ RUN install -D -m 0644 "$(readlink -f /opt/libvips/lib/libvips.so.42)" /out/lib/
     read -r -a includes <<<"${cflags}"; \
     echo '#include <vips/vips8>' | g++ -std=c++17 -fsyntax-only "${includes[@]}" -x c++ -
 # One GLib, checked: libvips-cpp.so.42 defines no symbol of GLib's,
-# GObject's or GIO's, and each it calls libvips.so.42 exports; and
+# GObject's, GIO's or GModule's, and each it calls libvips.so.42 exports; and
 # libvips.so.42 exports no symbol of any other archive it links. Both are
 # bound at load, and libvips-cpp.so.42 needs libvips.so.42 and finds it
 # through RUNPATH $ORIGIN alone. At least one object of libvips must call
 # the stack protector's check and one a FORTIFY_SOURCE check, so the flags
-# reached its build. One command a line, not joined by &&: bash ignores -e
-# in a loop that is part of an && list. $ORIGIN is the loader's, which
+# reached its build. Each nm writes a file of its own before a check reads
+# it, so an nm that fails fails the build, never a check. One command a
+# line, not joined by &&: bash ignores -e in a loop that is part of an &&
+# list. $ORIGIN is the loader's, which
 # readelf prints as it is, not the shell's
 # hadolint ignore=SC2016
 RUN nm -D --defined-only /out/lib/libvips.so.42 | awk '{print $3}' | sort -u >/tmp/vips.exports; \
     nm -D --defined-only /out/lib/libvips-cpp.so.42 | awk '{print $3}' | sort -u >/tmp/cpp.exports; \
     nm -D --undefined-only /out/lib/libvips-cpp.so.42 | awk '{print $2}' | sed 's/@.*//' | sort -u >/tmp/cpp.imports; \
-    for archive in /usr/lib/*-linux-gnu/libglib-2.0.a /usr/lib/*-linux-gnu/libgobject-2.0.a /usr/lib/*-linux-gnu/libgio-2.0.a; do \
-        nm -g --defined-only "${archive}" 2>/dev/null | awk 'NF == 3 {print $3}' >>/tmp/glib.symbols; \
+    for archive in /usr/lib/*-linux-gnu/libglib-2.0.a /usr/lib/*-linux-gnu/libgobject-2.0.a \
+        /usr/lib/*-linux-gnu/libgio-2.0.a /usr/lib/*-linux-gnu/libgmodule-2.0.a; do \
+        nm -g --defined-only "${archive}" >/tmp/nm; \
+        awk 'NF == 3 {print $3}' /tmp/nm >>/tmp/glib.symbols; \
     done; \
     sort -u -o /tmp/glib.symbols /tmp/glib.symbols; \
     if comm -12 /tmp/cpp.exports /tmp/glib.symbols | grep . >&2; then \
         echo "libvips-cpp.so.42 defines GLib's symbols, above: it holds a copy of GLib of its own" >&2; \
         exit 1; \
     fi; \
-    if nm /out/lib/libvips-cpp.so.42 | awk 'NF == 3 {print $3}' | sort -u | comm -12 - /tmp/glib.symbols | grep . >&2; then \
+    nm /out/lib/libvips-cpp.so.42 >/tmp/nm; \
+    if awk 'NF == 3 {print $3}' /tmp/nm | sort -u | comm -12 - /tmp/glib.symbols | grep . >&2; then \
         echo "libvips-cpp.so.42 holds GLib's code, above, hidden: it holds a copy of GLib of its own" >&2; \
         exit 1; \
     fi; \
@@ -1519,18 +1545,19 @@ RUN nm -D --defined-only /out/lib/libvips.so.42 | awk '{print $3}' | sort -u >/t
             libglib-2.0.a | libgobject-2.0.a | libgio-2.0.a) continue ;; \
             *) ;; \
         esac; \
-        if nm -g --defined-only "${archive}" 2>/dev/null | awk 'NF == 3 {print $3}' | sort -u | comm -12 - /tmp/vips.exports | grep . >&2; then \
+        nm -g --defined-only "${archive}" >/tmp/nm; \
+        if awk 'NF == 3 {print $3}' /tmp/nm | sort -u | comm -12 - /tmp/vips.exports | grep . >&2; then \
             echo "libvips.so.42 exports symbols of ${archive##*/}, above, which it should hide" >&2; \
             exit 1; \
         fi; \
-    done </tmp/archives; \
+    done </tmp/linked; \
     readelf -d /out/lib/libvips-cpp.so.42 >/tmp/dynamic; \
     grep -Fq '(RUNPATH)            Library runpath: [$ORIGIN]' /tmp/dynamic; \
     grep -Fq 'Shared library: [libvips.so.42]' /tmp/dynamic; \
     nm -D --undefined-only /out/lib/libvips.so.42 >/tmp/symbols; \
     grep -q ' U __stack_chk_fail' /tmp/symbols; \
     grep -Eq ' U __[a-z]+_chk(@|$)' /tmp/symbols; \
-    rm /tmp/vips.exports /tmp/cpp.exports /tmp/cpp.imports /tmp/glib.symbols /tmp/cpp.glib /tmp/dynamic /tmp/symbols
+    rm /tmp/vips.exports /tmp/cpp.exports /tmp/cpp.imports /tmp/glib.symbols /tmp/cpp.glib /tmp/dynamic /tmp/symbols /tmp/nm
 # The whole stage is the point: check-elf and the runtime trees it reads
 # sit at fixed paths in it, which the header above spells out
 # hadolint ignore=DL3067
@@ -1544,14 +1571,17 @@ RUN install -d /records \
 # built from source in the libvips-deps stage, by its purl, or dav1d by
 # its CPE, as ffmpeg-servarr gives it, with its commit; each with the
 # licence its own files give, which the build checks they still give, and
-# its licence files as its source has them. And each DHI package whose
-# static archive libvips.so.42 links, by the package URL of that build, at
-# the version dpkg reports, with the SHA-256 of its .deb, and its
-# copyright file, as Debian writes it; its licence is the one that file
-# gives for Files: *, or each it gives when it has no such paragraph, by
-# its SPDX id where the name Debian gives is one, and by that name
-# otherwise. An archive no package or source owns fails the build, as
-# does a package that is not pinned above.
+# its licence files as its source has them. And each DHI package that a
+# static archive libvips.so.42 took members from came from, as its linker
+# map lists them, or that a GLib header shipped under /include/ came
+# from, by the package URL of that build, at the version dpkg reports,
+# with the SHA-256 of its .deb, and its copyright file, as Debian writes
+# it; its licence is the one that file gives for Files: *, or each it
+# gives when it has no such paragraph, by its SPDX id where the name
+# Debian gives is one, and by that name otherwise. A pinned package the
+# link takes nothing from is not a component. An archive that no package
+# or source owns fails the build, as does a package that is not pinned
+# above, or a source built above that the link takes nothing from.
 RUN python3 - "${LIBVIPS_VERSION#v}" "${LIBVIPS_COMMIT}" "${TARGETARCH}" >/records/sbom.cdx.json <<'EOF'
 import json, os, shutil, subprocess, sys, urllib.parse
 version, commit, arch = sys.argv[1:]
@@ -1596,7 +1626,7 @@ SOURCES = {
     "dav1d": ("BSD-2-Clause", "COPYING", BSD2),
 }
 DESCRIPTIONS = {
-    "util-linux": "util-linux's libmount and libblkid, linked into libvips.so.42 statically",
+    "util-linux": "util-linux's libmount and libblkid",
 }
 # Debian's licence names, as its copyright files give them, that are SPDX
 # ids or name one exactly.
@@ -1631,21 +1661,53 @@ components = [
     },
 ]
 
-with open("/tmp/archives", encoding="utf-8") as f:
-    archives = [line.strip() for line in f if line.strip()]
-owners = {}
-for archive in archives:
-    if archive.startswith("/opt/libvips-deps/"):
-        continue
-    found = subprocess.run(["dpkg", "-S", archive], capture_output=True, text=True, check=False)
+# Each source built in the libvips-deps stage, by the archives it installs.
+ARCHIVES = {
+    "libexif.a": "libexif", "libcgif.a": "cgif", "libimagequant.a": "libimagequant", "libheif.a": "libheif",
+    "libhwy.a": "highway", "libmount.a": "util-linux", "libblkid.a": "util-linux", "libdav1d.a": "dav1d",
+}
+# The toolchain's own archives, which every link takes from and no package
+# of the carrier's is: GCC's runtime support, and glibc's non-shared part.
+TOOLCHAIN = ("libgcc.a", "libc_nonshared.a")
+
+
+def owner(path):
+    found = subprocess.run(["dpkg", "-S", path], capture_output=True, text=True, check=False)
     if found.returncode != 0:
-        fail(f"no DHI package owns {archive}, which libvips.so.42 links")
-    owners.setdefault(found.stdout.split(":")[0], []).append(os.path.basename(archive))
+        fail(f"no DHI package owns {path}")
+    return found.stdout.split(":")[0]
+
+
+# What libvips.so.42 links, as its linker map says: each source and each
+# DHI package with the archives it took members from.
+with open("/tmp/linked", encoding="utf-8") as f:
+    linked = [line.strip() for line in f if line.strip()]
+owners, sources = {}, {}
+for archive in linked:
+    base = os.path.basename(archive)
+    if base in TOOLCHAIN:
+        continue
+    if archive.startswith("/opt/libvips-deps/"):
+        if base not in ARCHIVES:
+            fail(f"libvips.so.42 links {archive}, which no source of the libvips-deps stage is known to install")
+        sources.setdefault(ARCHIVES[base], []).append(base)
+        continue
+    owners.setdefault(owner(archive), []).append(base)
+# The GLib headers the carrier ships under /include/, by the package each
+# came from.
+headers = {}
+for root, _, files in os.walk("/usr/include/glib-2.0"):
+    for file in files:
+        headers.setdefault(owner(os.path.join(root, file)), []).append(file)
+triplet = subprocess.run(["gcc", "-dumpmachine"], capture_output=True, text=True, check=True).stdout.strip()
+headers.setdefault(owner(f"/usr/lib/{triplet}/glib-2.0/include/glibconfig.h"), []).append("glibconfig.h")
 
 with open("/tmp/libvips-deps.txt", encoding="utf-8") as f:
     built = [line.split() for line in f if line.strip()]
 if sorted(name for name, *_ in built) != sorted(SOURCES):
     fail(f"the libvips-deps stage built {sorted(n for n, *_ in built)}, not {sorted(SOURCES)}")
+if sorted(sources) != sorted(SOURCES):
+    fail(f"libvips.so.42 links archives of {sorted(sources)}, not of every source the libvips-deps stage built, {sorted(SOURCES)}")
 for name, lib_version, lib_commit, url in built:
     licence, notice, phrases = SOURCES[name]
     notices = f"/opt/libvips-deps/share/doc/{name}"
@@ -1655,7 +1717,7 @@ for name, lib_version, lib_commit, url in built:
         "type": "library",
         "name": name,
         "version": lib_version,
-        "description": DESCRIPTIONS.get(name, f"{name}, linked into libvips.so.42 statically"),
+        "description": f"{DESCRIPTIONS.get(name, name)}, whose {', '.join(sorted(sources[name]))} link into libvips.so.42 statically",
         "licenses": [{"expression": licence}],
     }
     if name == "dav1d":
@@ -1688,9 +1750,9 @@ def licence(path):
 
 with open("/tmp/dhi-packages", encoding="utf-8") as f:
     installed = {line.split()[0]: line.split()[1:] for line in f if line.strip()}
-for package in sorted(owners):
+for package in sorted(set(owners) | set(headers)):
     if package not in installed:
-        fail(f"{package} holds {owners[package]}, which libvips.so.42 links, and is not one of the packages the stage pins")
+        fail(f"{package} holds {owners.get(package, headers.get(package))}, which the carrier holds, and is not one of the packages the stage pins")
     pkg_version, source, sha256 = installed[package]
     path = os.path.realpath(f"/usr/share/doc/{package}/copyright")
     os.makedirs(f"{DOC}/{package}", exist_ok=True)
@@ -1702,7 +1764,9 @@ for package in sorted(owners):
         "name": package,
         "version": pkg_version,
         "purl": f"pkg:deb/dhi/{package}@{quoted}?arch={arch}&distro=dhi-13&upstream={source}",
-        "description": f"DHI's {package}, whose {', '.join(sorted(owners[package]))} link into libvips.so.42 statically",
+        "description": f"DHI's {package}, " + ", and ".join(
+            ([f"whose {', '.join(sorted(owners[package]))} link into libvips.so.42 statically"] if package in owners else [])
+            + ([f"whose GLib headers, {len(headers[package])} files, ship under /include/"] if package in headers else [])),
         "licenses": licences,
         "hashes": [{"alg": "SHA-256", "content": sha256}],
     })

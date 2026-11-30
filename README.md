@@ -143,9 +143,12 @@ libvips and one for libnsgif, the GIF decoder libvips' source holds,
 each by the commit of libvips it was built from; one for each library
 built from source, libexif, cgif, libimagequant, libheif, highway,
 util-linux (its libmount and libblkid) and dav1d, each by its purl, or
-dav1d by its CPE, and its commit; and one for each DHI package whose
-static archive is linked in, by its `pkg:deb/dhi` purl and the SHA-256 of
-its `.deb`. In `ffmpeg:servarr`, the `ffmpeg` component
+dav1d by its CPE, and its commit; and one for each DHI package that an
+archive linked in comes from, or that GLib's headers under `/include/`
+come from, by its `pkg:deb/dhi` purl and the SHA-256 of its `.deb`. The
+build reads what is linked in from the linker's map of `libvips.so.42`,
+so a library that is pinned but takes no part in the link is not
+listed. In `ffmpeg:servarr`, the `ffmpeg` component
   also names each patch applied to FFmpeg, under `pedigree.patches`, by
   its URL at the pinned commit, and gives each patch's SHA-256 as a
   property.
