@@ -189,6 +189,7 @@
       "description": "Seerr runs on DHI's Node 22 (its stable release's engines.node). Lift with Seerr's own hold.",
       "matchDatasources": ["docker"],
       "matchDepNames": ["dhi.io/node"],
+      "matchCurrentValue": "/^22\\./",
       "allowedVersions": "<23"
     }
   ]
