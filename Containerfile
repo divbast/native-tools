@@ -135,11 +135,13 @@ ARG MEDIAINFOLIB_COMMIT=153ad67a62172534b401e9d9a5752dc759fff77b
 ARG MEDIAINFO_VERSION=v26.10
 ARG MEDIAINFO_COMMIT=f057dd3649bc8692a83863b67770e22c9b9dd81a
 # The libraries libvips links that DHI's repository has no package of:
-# libexif, cgif, lovell's libimagequant and libheif; and those whose DHI
+# libexif, cgif, lovell's libimagequant and libheif; those whose DHI
 # package has no static archive: Google's highway, and util-linux, whose
-# libmount and libblkid GIO links. Each a release tag and the commit it
-# names. libimagequant's and util-linux's tags are annotated, so each
-# commit is the one its tag peels to. dav1d, which libheif decodes AV1
+# libmount and libblkid GIO links; and libselinux, which GIO links too,
+# whose DHI archive is not position-independent code, from SELinuxProject's
+# selinux. Each a release tag and the commit it names. libimagequant's,
+# util-linux's and selinux's tags are annotated, so each commit is the one
+# its tag peels to. dav1d, which libheif decodes AV1
 # with, is DAV1D_VERSION's above. Renovate moves each pair in one PR, from
 # each repository's release tags, and its regexes need each pair adjacent
 # and in this order. The libvips-deps stage fetches each commit and checks
@@ -156,6 +158,8 @@ ARG HIGHWAY_VERSION=1.4.0
 ARG HIGHWAY_COMMIT=2607d3b5b0113992fe84d3848859eae13b3b52c1
 ARG UTIL_LINUX_VERSION=v2.42.4
 ARG UTIL_LINUX_COMMIT=d76cbf8f13e65ff657344f7f6a90042cf755ba59
+ARG SELINUX_VERSION=3.11
+ARG SELINUX_COMMIT=2233a23a4d4f1bf29054037babec13f30d038e65
 # libvips' source, a release tag and the commit it names, at or above the
 # release sharp asks for, which the libvips-seerr stage builds. Renovate
 # moves the two in one PR, from libvips' release tags, and its regex
@@ -1104,8 +1108,9 @@ RUN --network=none CFLAGS="-O2 -fstack-protector-strong -U_FORTIFY_SOURCE -D_FOR
 # libvips' GIF encoder; lovell's libimagequant, which reduces an image to
 # a palette for PNG and GIF; libheif, which reads HEIF and AVIF, AV1
 # decoded by dav1d, from the dav1d stage; Google's highway, the SIMD
-# library libvips' C++ kernels are written with; and util-linux's libmount
-# and libblkid, which GIO links. Each a static library alone, of
+# library libvips' C++ kernels are written with; util-linux's libmount
+# and libblkid, which GIO links; and libselinux, which GIO links too, built
+# with DHI's PCRE2 and libsepol headers. Each a static library alone, of
 # position-independent code, so that libvips' shared objects can link it
 # in, with a stack protector and FORTIFY_SOURCE. libexif and util-linux
 # build with autotools, from DHI's autoconf, automake, libtool and
@@ -1125,6 +1130,8 @@ ARG HIGHWAY_VERSION
 ARG HIGHWAY_COMMIT
 ARG UTIL_LINUX_VERSION
 ARG UTIL_LINUX_COMMIT
+ARG SELINUX_VERSION
+ARG SELINUX_COMMIT
 ARG DAV1D_VERSION
 ARG DAV1D_COMMIT
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
@@ -1133,6 +1140,8 @@ RUN apt-get update \
         autoconf=2.72-3.1+deb13u0+dhi1 \
         automake=1:1.17-4+deb13u0+dhi0 \
         autopoint=0.23.1-2+deb13u0+dhi2 \
+        libpcre2-dev=10.46-1~deb13u3+dhi0 \
+        libsepol-dev=3.8.1-1+deb13u0+dhi1 \
         libtool=2.5.4-4+deb13u0+dhi1 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=meson /opt/meson /opt/meson
@@ -1147,7 +1156,8 @@ RUN fetch-commit https://github.com/libexif/libexif.git "${LIBEXIF_COMMIT}" "${L
     fetch-commit https://github.com/lovell/libimagequant.git "${IMAGEQUANT_COMMIT}" "${IMAGEQUANT_VERSION}" /src/libimagequant; \
     fetch-commit https://github.com/strukturag/libheif.git "${LIBHEIF_COMMIT}" "${LIBHEIF_VERSION}" /src/libheif; \
     fetch-commit https://github.com/google/highway.git "${HIGHWAY_COMMIT}" "${HIGHWAY_VERSION}" /src/highway; \
-    fetch-commit https://github.com/util-linux/util-linux.git "${UTIL_LINUX_COMMIT}" "${UTIL_LINUX_VERSION}" /src/util-linux
+    fetch-commit https://github.com/util-linux/util-linux.git "${UTIL_LINUX_COMMIT}" "${UTIL_LINUX_VERSION}" /src/util-linux; \
+    fetch-commit https://github.com/SELinuxProject/selinux.git "${SELINUX_COMMIT}" "${SELINUX_VERSION}" /src/libselinux
 # dav1d's static library, headers and notice, from the dav1d stage, whose
 # pkg-config file then names /opt/libvips-deps as its prefix.
 COPY --from=dav1d /opt/dav1d /opt/libvips-deps
@@ -1187,6 +1197,21 @@ RUN --network=none GTKDOCIZE=true autoreconf -fi \
     && make install-usrlib_execLTLIBRARIES install-nodist_blkidincHEADERS \
         install-nodist_mountincHEADERS install-pkgconfigDATA \
     && rm /opt/libvips-deps/lib/libblkid.la /opt/libvips-deps/lib/libmount.la
+# libselinux, of position-independent code, so its thread-local storage
+# takes the model a shared object can carry, and no shared library; with
+# PCRE2's and libsepol's headers from DHI's packages, which pkg-config is
+# shown for this build alone, and the settings selinux's top Makefile
+# passes its src one: PCRE2, and 64-bit file offsets. Its pkg-config file names /opt/libvips-deps,
+# where its headers go.
+WORKDIR /src/libselinux/libselinux
+RUN --network=none PKG_CONFIG_LIBDIR="/usr/lib/$(gcc -dumpmachine)/pkgconfig" \
+        make -C src -j"$(nproc)" libselinux.a libselinux.pc DISABLE_SHARED=y CFLAGS="${CFLAGS} -fPIC" \
+        PCRE_MODULE=libpcre2-8 PCRE_CFLAGS="-DUSE_PCRE2 -DPCRE2_CODE_UNIT_WIDTH=8" \
+        LFS_CFLAGS="-D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64" \
+        PREFIX=/opt/libvips-deps LIBDIR=/opt/libvips-deps/lib INCLUDEDIR=/opt/libvips-deps/include \
+    && install -D -m 0644 src/libselinux.a /opt/libvips-deps/lib/libselinux.a \
+    && install -D -m 0644 src/libselinux.pc /opt/libvips-deps/lib/pkgconfig/libselinux.pc \
+    && cp -R include/selinux /opt/libvips-deps/include/selinux
 # cgif, libimagequant and highway: without cgif's examples and tests, and
 # without highway's contrib, examples and tests, which would want
 # googletest. Again, the same shell: hadolint reads the RUN below as POSIX
@@ -1259,6 +1284,7 @@ RUN if find /opt/libvips-deps -name '*.so*' | grep . >&2; then \
         "libheif libheif.a libheif ${LIBHEIF_VERSION} ${LIBHEIF_COMMIT} https://github.com/strukturag/libheif" \
         "highway libhwy.a libhwy ${HIGHWAY_VERSION} ${HIGHWAY_COMMIT} https://github.com/google/highway" \
         "util-linux libmount.a,libblkid.a mount,blkid ${UTIL_LINUX_VERSION} ${UTIL_LINUX_COMMIT} https://github.com/util-linux/util-linux" \
+        "libselinux libselinux.a libselinux ${SELINUX_VERSION} ${SELINUX_COMMIT} https://github.com/SELinuxProject/selinux" \
         "dav1d libdav1d.a dav1d ${DAV1D_VERSION} ${DAV1D_COMMIT} https://code.videolan.org/videolan/dav1d"; do \
         read -r name archives pcs version commit url <<<"${library}"; \
         for pc in ${pcs//,/ }; do \
@@ -1370,7 +1396,10 @@ RUN fetch-commit https://github.com/libvips/libvips.git "${LIBVIPS_COMMIT}" "${L
     grep -Fqx "    version: '${LIBVIPS_VERSION#v}'," /src/libvips/meson.build
 # pkg-config looks in /opt/libvips-deps first, then in DHI's packages, and
 # is asked for every library's static links, so that util-linux's
-# libmount stands in for DHI's, which has no static archive.
+# libmount stands in for DHI's, which has no static archive, and
+# libselinux for DHI's, whose archive is not position-independent code.
+# DHI's libselinux1-dev stays installed, pinned, as libgio-2.0-dev needs
+# it, and nothing links its archive.
 ENV PKG_CONFIG="pkg-config --static" \
     PKG_CONFIG_LIBDIR=/opt/libvips-deps/lib/pkgconfig:/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
 # Each library libvips links, as pkg-config gives it for a static link,
@@ -1447,6 +1476,14 @@ RUN maps=(/tmp/maps/libvips.so.42.*.map); \
     fi; \
     rm /tmp/members; \
     cat /tmp/linked
+# Every archive member libvips.so.42 took, as its map lists them, must be
+# position-independent code, on both architectures: check-pic prints each
+# member that is not, with the relocations it found.
+COPY --chmod=0755 build/check-pic.sh /usr/local/bin/check-pic
+RUN maps=(/tmp/maps/libvips.so.42.*.map); \
+    awk '/^Archive member included/ {f = 1; next} /^(Discarded input sections|Allocating common symbols|Memory Configuration)/ {f = 0} f' "${maps[0]}" \
+        | grep -oE '^/[^ (]+\.a\([^()]+\)' | sort -u >/tmp/linked-members; \
+    check-pic /tmp/linked-members
 # What was built must be exactly variants/libvips-seerr.expect, its build
 # options, libraries, loaders and savers as vips reports them, in every
 # build, a pull request's among them: check-libvips prints the diff to
@@ -1624,7 +1661,10 @@ SOURCES = {
     "highway": ("Apache-2.0 OR BSD-3-Clause", "LICENSE", ("dual-licensed under your choice of either the Apache License 2.0 or the BSD 3-Clause License",)),
     "util-linux": ("LGPL-2.1-or-later", "libmount/COPYING", ("version 2.1 of the License, or (at your option) any later version",)),
     "dav1d": ("BSD-2-Clause", "COPYING", BSD2),
+    "libselinux": (None, "libselinux/LICENSE", ("This library (libselinux) is public domain software, i.e. not copyrighted.",)),
 }
+# A licence no SPDX id names, by the name its source gives it.
+NAMED = {"libselinux": "public domain"}
 DESCRIPTIONS = {
     "util-linux": "util-linux's libmount and libblkid",
 }
@@ -1665,6 +1705,7 @@ components = [
 ARCHIVES = {
     "libexif.a": "libexif", "libcgif.a": "cgif", "libimagequant.a": "libimagequant", "libheif.a": "libheif",
     "libhwy.a": "highway", "libmount.a": "util-linux", "libblkid.a": "util-linux", "libdav1d.a": "dav1d",
+    "libselinux.a": "libselinux",
 }
 # The toolchain's own archives, which every link takes from and no package
 # of the carrier's is: GCC's runtime support, and glibc's non-shared part.
@@ -1718,14 +1759,14 @@ for name, lib_version, lib_commit, url in built:
         "name": name,
         "version": lib_version,
         "description": f"{DESCRIPTIONS.get(name, name)}, whose {', '.join(sorted(sources[name]))} link into libvips.so.42 statically",
-        "licenses": [{"expression": licence}],
+        "licenses": [{"license": {"name": NAMED[name]}}] if licence is None else [{"expression": licence}],
     }
     if name == "dav1d":
         component["cpe"] = f"cpe:2.3:a:videolan:dav1d:{lib_version}:*:*:*:*:*:*:*"
         component["pedigree"] = {"commits": [{"uid": lib_commit, "url": f"{url}/-/commit/{lib_commit}"}]}
     else:
         owner_repo = url.removeprefix("https://github.com/")
-        tag = "" if name == "highway" else "v"
+        tag = "" if name in ("highway", "libselinux") else "v"
         component["purl"] = f"pkg:github/{owner_repo.lower()}@{tag}{lib_version}"
         component["pedigree"] = {"commits": [{"uid": lib_commit, "url": f"{url}/commit/{lib_commit}"}]}
     components.append(component)

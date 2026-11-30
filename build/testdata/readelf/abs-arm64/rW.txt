@@ -1,0 +1,4 @@
+
+Relocation section '.rela.rodata' at offset 0x400 contains 1 entry:
+    Offset             Info             Type               Symbol's Value  Symbol's Name + Addend
+0000000000000000  0000000500000102 R_AARCH64_ABS32        0000000000000000 .text + 0

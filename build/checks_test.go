@@ -38,17 +38,19 @@ func (r result) errorLines() []string {
 }
 
 // run runs ./<script>.sh with args and env, beside a PATH that finds the
-// stubs in testdata/stubs before the host's own tools, and nothing else of
-// the host's environment.
+// stubs in testdata/stubs, readelf and ar, before the host's own tools, and
+// nothing else of the host's environment.
 func run(t *testing.T, script string, args []string, env map[string]string) result {
 	t.Helper()
 	bin := t.TempDir()
-	stub, err := filepath.Abs(filepath.Join("testdata", "stubs", "readelf.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if linkErr := os.Symlink(stub, filepath.Join(bin, "readelf")); linkErr != nil {
-		t.Fatal(linkErr)
+	for _, tool := range []string{"readelf", "ar"} {
+		stub, err := filepath.Abs(filepath.Join("testdata", "stubs", tool+".sh"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if linkErr := os.Symlink(stub, filepath.Join(bin, tool)); linkErr != nil {
+			t.Fatal(linkErr)
+		}
 	}
 	answers, err := filepath.Abs(filepath.Join("testdata", "readelf"))
 	if err != nil {
@@ -560,5 +562,88 @@ func TestCheckLibvipsUsage(t *testing.T) {
 		if r := run(t, "check-libvips", args, nil); r.code != 2 {
 			t.Errorf("check-libvips.sh with %s exited %d, want 2", name, r.code)
 		}
+	}
+}
+
+// TestCheckPIC runs check-pic on a member list as a linker map gives it,
+// each archive a directory of members for the ar stub, each member naming
+// the testdata/readelf case whose rW.txt the readelf stub answers with:
+// what GNU readelf 2.44 printed for object files of DHI's archives and of
+// archives built with -fPIC.
+func TestCheckPIC(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// members are the archive's members, each by the case it answers as.
+		members map[string]string
+		// lines replace the MEMBERS file, which otherwise lists every member.
+		lines *string
+		// want are the ERROR lines, by a part of each, sorted.
+		want []string
+	}{
+		{name: "pic", members: map[string]string{"a.o": "pic-amd64", "b.o": "pic-arm64"}},
+		{name: "tls-local-exec-amd64", members: map[string]string{"a.o": "pic-amd64", "setrans_client.o": "tlsle-amd64"}, want: []string{"libx.a(setrans_client.o) is not position-independent code: it has relocations R_X86_64_TPOFF32"}},
+		{
+			name: "tls-local-exec-arm64", members: map[string]string{"setrans_client.o": "tlsle-arm64"},
+			want: []string{"R_AARCH64_TLSLE_ADD_TPREL_"},
+		},
+		{name: "absolute-amd64", members: map[string]string{"a.o": "abs-amd64"}, want: []string{"libx.a(a.o) is not position-independent code"}},
+		{name: "absolute-arm64", members: map[string]string{"a.o": "abs-arm64"}, want: []string{"R_AARCH64_ABS32"}},
+		{
+			name: "two-members", members: map[string]string{"a.o": "abs-amd64", "b.o": "tlsle-arm64"},
+			want: []string{"libx.a(a.o)", "libx.a(b.o)"},
+		},
+		{name: "a-member-missing", members: map[string]string{"a.o": "pic-amd64"}, lines: new("ARCHIVE(a.o)\nARCHIVE(gone.o)\n"), want: []string{"libx.a(gone.o) cannot be read"}},
+		{name: "not-a-member-line", members: map[string]string{"a.o": "pic-amd64"}, lines: new("ARCHIVE(a.o)\nlibvips/libforeign.a\n"), want: []string{"is not ARCHIVE(MEMBER)"}},
+		{name: "no-members", members: map[string]string{}, lines: new(""), want: []string{"lists no archive member"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			archive := filepath.Join(dir, "lib", "libx.a")
+			if err := os.MkdirAll(archive, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			var lines strings.Builder
+			for _, member := range slices.Sorted(maps.Keys(tt.members)) {
+				answers, err := filepath.Abs(filepath.Join("testdata", "readelf", tt.members[member]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(archive, member), answers)
+				lines.WriteString(archive + "(" + member + ")\n")
+			}
+			text := lines.String()
+			if tt.lines != nil {
+				text = strings.ReplaceAll(*tt.lines, "ARCHIVE", archive)
+			}
+			list := filepath.Join(dir, "members")
+			write(t, list, text)
+
+			r := run(t, "check-pic", []string{list}, nil)
+			if len(tt.want) == 0 {
+				if r.code != 0 {
+					t.Fatalf("check-pic.sh exited %d:\n%s", r.code, r.stderr)
+				}
+				return
+			}
+			if r.code != 1 {
+				t.Fatalf("check-pic.sh exited %d, want 1 naming %q:\n%s", r.code, tt.want, r.stderr)
+			}
+			got := r.errorLines()
+			if len(got) != len(tt.want) {
+				t.Fatalf("ERROR lines = %q, want %d, one per %q", got, len(tt.want), tt.want)
+			}
+			slices.Sort(got)
+			for i, part := range tt.want {
+				if !strings.Contains(got[i], part) {
+					t.Errorf("ERROR line %q, want it to hold %q", got[i], part)
+				}
+			}
+		})
+	}
+	if r := run(t, "check-pic", nil, nil); r.code != 2 {
+		t.Errorf("check-pic.sh with no argument exited %d, want 2", r.code)
 	}
 }

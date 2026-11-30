@@ -337,6 +337,7 @@ var libvipsDeps = map[string]libvipsDep{
 	"LIBHEIF":    {"strukturag/libheif", "libvips-deps", "toolchain"},
 	"HIGHWAY":    {"google/highway", "libvips-deps", "toolchain"},
 	"UTIL_LINUX": {"util-linux/util-linux", "libvips-deps", "toolchain"},
+	"SELINUX":    {"SELinuxProject/selinux", "libvips-deps", "toolchain"},
 	"CMAKE":      {"Kitware/CMake", "cmake", "toolchain"},
 }
 

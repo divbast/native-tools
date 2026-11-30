@@ -142,7 +142,7 @@ Besides the tool's files, every carrier holds three records under
 libvips and one for libnsgif, the GIF decoder libvips' source holds,
 each by the commit of libvips it was built from; one for each library
 built from source, libexif, cgif, libimagequant, libheif, highway,
-util-linux (its libmount and libblkid) and dav1d, each by its purl, or
+util-linux (its libmount and libblkid), libselinux and dav1d, each by its purl, or
 dav1d by its CPE, and its commit; and one for each DHI package that an
 archive linked in comes from, or that GLib's headers under `/include/`
 come from, by its `pkg:deb/dhi` purl and the SHA-256 of its `.deb`. The
@@ -270,7 +270,12 @@ file, and these run for each tool:
   when `pkg-config`, reading the carrier's `.pc` files alone, gives for
   `vips-cpp` more than the carrier's flags, or any library for
   `glib-2.0`, or when `vips/vips8` does not compile with the headers
-  pkg-config gives for `vips-cpp vips glib-2.0`, as sharp's build asks. The libraries built from
+  pkg-config gives for `vips-cpp vips glib-2.0`, as sharp's build asks.
+  Every member of a static archive that `libvips.so.42`'s link takes, as
+  the linker's map lists them, must be position-independent code: on
+  amd64 and arm64 alike, the build fails on a relocation that a shared
+  object cannot take, the local-exec model of thread-local storage among
+  them, which arm64's linker accepts. The libraries built from
   source for it are checked as dav1d's are: each tag must name its
   commit, each `.pc` file must report the tag's release, each must be a
   static archive of position-independent code that calls the stack
@@ -351,8 +356,10 @@ Each build includes what its app uses and leaves out the rest:
   and text rendering among them. JPEG is DHI's libjpeg-turbo, not
   mozjpeg. Every library links into `libvips.so.42` statically: DHI's
   static archives, and libexif, cgif, libimagequant, libheif, dav1d,
-  highway and util-linux's libmount and libblkid built from source, the
-  last three because DHI's packages of them have no static archive. Of
+  highway, util-linux's libmount and libblkid, and libselinux built from
+  source: highway, libmount and libblkid because DHI's packages of them
+  have no static archive, and libselinux because DHI's static archive of
+  it is not position-independent code. Of
   the libraries outside glibc it needs only zlib, from the runtime, and
   the C++ runtime.
 - **mediainfo:latest** is built without libcurl, so it reads local files

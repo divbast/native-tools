@@ -180,6 +180,16 @@
     },
     {
       "customType": "regex",
+      "description": "ARG SELINUX_VERSION and the ARG SELINUX_COMMIT beneath it, captured together, from SELinuxProject/selinux's tags: its digest is the commit the tag names, which the libvips-deps stage checks out and checks the tag still names. The versioning reads release tags alone, 3.11 or 3.8.1, so a release candidate such as 3.12-rc3 never matches. Its tags are annotated, and the digest is the commit a tag peels to. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG SELINUX_VERSION=(?<currentValue>\\S+)\\nARG SELINUX_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "SELinuxProject/selinux",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)(\\.(?<patch>\\d+))?$",
+      "autoReplaceStringTemplate": "ARG SELINUX_VERSION={{{newValue}}}\nARG SELINUX_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
       "description": "ARG LIBVIPS_VERSION and the ARG LIBVIPS_COMMIT beneath it, captured together, from libvips/libvips's tags: its digest is the commit the tag names, which the libvips-seerr stage checks out and checks the tag still names. The versioning reads release tags alone, v8.18.7, so a release candidate such as v8.19.0-rc4 never matches. The two ARGs must stay adjacent and in this order.",
       "managerFilePatterns": ["/^Containerfile$/"],
       "matchStrings": ["ARG LIBVIPS_VERSION=(?<currentValue>\\S+)\\nARG LIBVIPS_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
@@ -243,8 +253,8 @@
       "automerge": true
     },
     {
-      "description": "libvips and the libraries it links from source, libexif, cgif, libimagequant, libheif, highway and util-linux's libmount and libblkid, each in a PR of its own, merging once every check passes: the libvips-deps stage fails on a tag that no longer names its commit, on a library whose pkg-config file reports another release, on a shared library installed, on an archive that is not position-independent code, on an archive in which no object calls the stack protector's check or no object a FORTIFY_SOURCE check, on a source with no licence file, and on a libheif that decodes with anything but dav1d, registers an encoder but its own for masks, or loads plugins; and the libvips-seerr stage on a tag that no longer names its commit, on a meson.build or vips that names another release, on any difference between what it built and variants/libvips-seerr.expect, on a library it links that has no static archive, on a libvips-cpp.so.42 that holds GLib of its own, on a library a consumer's runtime does not ship, and on a notice that no longer gives the licence its SBOM records. Each moves libvips-seerr's recipe alone.",
-      "matchDepNames": ["libvips/libvips", "libexif/libexif", "dloebl/cgif", "lovell/libimagequant", "strukturag/libheif", "google/highway", "util-linux/util-linux"],
+      "description": "libvips and the libraries it links from source, libexif, cgif, libimagequant, libheif, highway, util-linux's libmount and libblkid, and libselinux, each in a PR of its own, merging once every check passes: the libvips-deps stage fails on a tag that no longer names its commit, on a library whose pkg-config file reports another release, on a shared library installed, on an archive that is not position-independent code, on an archive in which no object calls the stack protector's check or no object a FORTIFY_SOURCE check, on a source with no licence file, and on a libheif that decodes with anything but dav1d, registers an encoder but its own for masks, or loads plugins; and the libvips-seerr stage on a tag that no longer names its commit, on a meson.build or vips that names another release, on any difference between what it built and variants/libvips-seerr.expect, on a library it links that has no static archive, on a libvips-cpp.so.42 that holds GLib of its own, on an archive member it links that is not position-independent code, on a library a consumer's runtime does not ship, and on a notice that no longer gives the licence its SBOM records. Each moves libvips-seerr's recipe alone.",
+      "matchDepNames": ["libvips/libvips", "libexif/libexif", "dloebl/cgif", "lovell/libimagequant", "strukturag/libheif", "google/highway", "util-linux/util-linux", "SELinuxProject/selinux"],
       "labels": ["libvips"],
       "commitMessagePrefix": "libvips:",
       "automerge": true
