@@ -598,8 +598,8 @@ RUN --network=none CXXFLAGS="-fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTI
 # pin. nasm is not in DHI's repository, so amd64 builds without dav1d's
 # x86 assembly; arm64's assembly needs only the toolchain's assembler.
 # Fetched as meson is, and meson.build must name the tag's release. Its
-# notice, COPYING, goes to /opt/dav1d/share/doc/dav1d for the ffmpeg
-# stage that links it to ship.
+# notices, COPYING and doc/PATENTS, go to /opt/dav1d/share/doc/dav1d, at
+# their paths in its source, for the stages that link it to ship.
 FROM toolchain AS dav1d
 ARG DAV1D_VERSION
 ARG DAV1D_COMMIT
@@ -634,7 +634,8 @@ RUN --network=none case "${TARGETARCH}" in \
     nm -A /opt/dav1d/lib/libdav1d.a >/tmp/symbols; \
     grep -q ' U __stack_chk_fail$' /tmp/symbols; \
     grep -Eq ' U __[a-z]+_chk$' /tmp/symbols; \
-    install -D -m 0644 /src/dav1d/COPYING /opt/dav1d/share/doc/dav1d/COPYING
+    install -D -m 0644 /src/dav1d/COPYING /opt/dav1d/share/doc/dav1d/COPYING; \
+    install -D -m 0644 /src/dav1d/doc/PATENTS /opt/dav1d/share/doc/dav1d/doc/PATENTS
 
 # Openur's two patches for the FFmpeg release FFMPEG_VERSION names, as
 # Openur names them, v<major>.<minor>_dts_es_audio.patch and
@@ -1240,10 +1241,10 @@ RUN --network=none /opt/cmake/bin/cmake -S /src/libheif -B /tmp/libheif \
 # decode with dav1d alone, register no encoder but its own for mask
 # images, which needs no codec, and load nothing at run time; nor may
 # libmount or libblkid. Each source's licence files, every file named
-# COPYING, LICENSE, LICENCE or COPYRIGHT, README.licensing, and every file
-# of a LICENSES or Documentation/licenses directory, and REUSE's
-# .reuse/dep5, go at their paths in its source to
-# /opt/libvips-deps/share/doc/<name>/, as dav1d's COPYING already is,
+# COPYING, LICENSE, LICENCE, COPYRIGHT or PATENTS, README.licensing, and
+# every file of a LICENSES or Documentation/licenses directory, and
+# REUSE's .reuse/dep5, go at their paths in its source to
+# /opt/libvips-deps/share/doc/<name>/, as dav1d's notices already are,
 # and /tmp/libvips-deps.txt lists each source, its release, its commit and
 # its repository, for the libvips stage's SBOM. One command a line, not
 # joined by &&: bash ignores -e in a loop that is part of an && list.
@@ -1276,7 +1277,7 @@ RUN if find /opt/libvips-deps -name '*.so*' | grep . >&2; then \
         done; \
         if [[ "${name}" != dav1d ]]; then \
             find "/src/${name}" -type f \( -name 'COPYING*' -o -name 'LICENSE*' -o -name 'LICENCE*' \
-                -o -name 'COPYRIGHT*' -o -name README.licensing -o -path '*/LICENSES/*' \
+                -o -name 'COPYRIGHT*' -o -name 'PATENTS*' -o -name README.licensing -o -path '*/LICENSES/*' \
                 -o -path "/src/${name}/Documentation/licenses/*" -o -path "/src/${name}/.reuse/dep5" \) \
                 -printf '%P\n' | sort >/tmp/notices; \
             if [[ ! -s /tmp/notices ]]; then \
@@ -1440,15 +1441,18 @@ RUN LD_LIBRARY_PATH=/opt/libvips/lib check-libvips /opt/libvips/bin/vips /tmp/li
     fi
 # The carrier's files, under /out: the two libraries by their sonames,
 # with the unversioned links sharp's link step reads; libvips' headers and
-# GLib's, glibconfig.h among them; and vips.pc and vips-cpp.pc, written
-# here to find everything from where they sit, ${pcfiledir}, and to name
-# no GLib package, whose libraries libvips.so.42 holds: so pkg-config
-# --libs vips-cpp gives -L<carrier>/lib -lvips-cpp -lvips and nothing
-# more, which the build checks with pkg-config reading the carrier's
-# files alone, less the space pkg-config ends each line with.
-# ${pcfiledir}, ${prefix} and ${libdir} are pkg-config's variables, written
-# into the .pc files as they are, not the shell's
-# hadolint ignore=SC2016
+# GLib's, glibconfig.h among them; and the pkg-config files of
+# build/libvips/, each with its version filled in: vips.pc, vips-cpp.pc
+# and glib-2.0.pc, which sharp's build asks for beside them. Each finds
+# everything from where it sits, ${pcfiledir}; none requires a GLib
+# package; and glib-2.0.pc gives GLib's headers and no library, since
+# libvips.so.42 holds GLib. So pkg-config --libs vips-cpp gives
+# -L<carrier>/lib -lvips-cpp -lvips and nothing more, and the headers
+# sharp's build asks for come from the carrier alone, which the build
+# checks with pkg-config reading the carrier's files alone, less the space
+# pkg-config ends each line with, and by compiling vips8, sharp's header,
+# with those flags.
+COPY build/libvips/ /tmp/pkgconfig/
 RUN install -D -m 0644 "$(readlink -f /opt/libvips/lib/libvips.so.42)" /out/lib/libvips.so.42; \
     install -D -m 0644 "$(readlink -f /opt/libvips/lib/libvips-cpp.so.42)" /out/lib/libvips-cpp.so.42; \
     ln -s libvips.so.42 /out/lib/libvips.so; \
@@ -1458,22 +1462,25 @@ RUN install -D -m 0644 "$(readlink -f /opt/libvips/lib/libvips.so.42)" /out/lib/
     cp -R /usr/include/glib-2.0 /out/include/glib-2.0; \
     install -m 0644 "/usr/lib/$(gcc -dumpmachine)/glib-2.0/include/glibconfig.h" /out/include/glibconfig.h; \
     version="${LIBVIPS_VERSION#v}"; \
-    printf '%s\n' 'prefix=${pcfiledir}/../..' 'includedir=${prefix}/include' 'libdir=${prefix}/lib' '' \
-        'Name: vips' 'Description: Image processing library' "Version: ${version}" \
-        'Libs: -L${libdir} -lvips' 'Cflags: -I${includedir} -I${includedir}/glib-2.0' >/out/lib/pkgconfig/vips.pc; \
-    printf '%s\n' 'prefix=${pcfiledir}/../..' 'includedir=${prefix}/include' 'libdir=${prefix}/lib' '' \
-        'Name: vips-cpp' 'Description: C++ API for vips8 image processing library' "Version: ${version}" \
-        'Requires: vips' 'Libs: -L${libdir} -lvips-cpp' 'Cflags: -I${includedir}' >/out/lib/pkgconfig/vips-cpp.pc; \
+    glib=$(pkg-config --modversion glib-2.0); \
+    for pc in vips vips-cpp glib-2.0; do \
+        sed -e "s/@LIBVIPS_VERSION@/${version}/" -e "s/@GLIB_VERSION@/${glib}/" "/tmp/pkgconfig/${pc}.pc.in" \
+            >"/out/lib/pkgconfig/${pc}.pc"; \
+    done; \
     pc=(env PKG_CONFIG_LIBDIR=/out/lib/pkgconfig PKG_CONFIG_PATH= pkg-config); \
+    root=/out/lib/pkgconfig/../..; \
     libs=$("${pc[@]}" --libs vips-cpp | sed 's/ *$//'); \
-    cflags=$("${pc[@]}" --cflags vips-cpp | sed 's/ *$//'); \
+    cflags=$("${pc[@]}" --cflags-only-I vips-cpp vips glib-2.0 | sed 's/ *$//'); \
+    glibs=$("${pc[@]}" --libs glib-2.0 | sed 's/ *$//'); \
     modversion=$("${pc[@]}" --modversion vips-cpp); \
-    if [[ "${libs}" != "-L/out/lib/pkgconfig/../../lib -lvips-cpp -lvips" \
-        || "${cflags}" != "-I/out/lib/pkgconfig/../../include -I/out/lib/pkgconfig/../../include/glib-2.0" \
-        || "${modversion}" != "${version}" ]]; then \
-        echo "pkg-config gives vips-cpp '${libs}', '${cflags}' and '${modversion}'" >&2; \
+    if [[ "${libs}" != "-L${root}/lib -lvips-cpp -lvips" \
+        || "${cflags}" != "-I${root}/include -I${root}/include/glib-2.0" \
+        || -n "${glibs}" || "${modversion}" != "${version}" ]]; then \
+        echo "pkg-config gives vips-cpp '${libs}', the headers '${cflags}', glib-2.0 '${glibs}' and '${modversion}'" >&2; \
         exit 1; \
-    fi
+    fi; \
+    read -r -a includes <<<"${cflags}"; \
+    echo '#include <vips/vips8>' | g++ -std=c++17 -fsyntax-only "${includes[@]}" -x c++ -
 # One GLib, checked: libvips-cpp.so.42 defines no symbol of GLib's,
 # GObject's or GIO's, and each it calls libvips.so.42 exports; and
 # libvips.so.42 exports no symbol of any other archive it links. Both are

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: vips-cpp
+Description: C++ API for vips8 image processing library
+Version: @LIBVIPS_VERSION@
+Requires: vips
+Libs: -L${libdir} -lvips-cpp
+Cflags: -I${includedir}

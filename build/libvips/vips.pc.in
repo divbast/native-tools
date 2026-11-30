@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: vips
+Description: Image processing library
+Version: @LIBVIPS_VERSION@
+Libs: -L${libdir} -lvips
+Cflags: -I${includedir} -I${includedir}/glib-2.0

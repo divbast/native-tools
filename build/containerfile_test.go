@@ -602,3 +602,117 @@ func TestLibvipsAutoFeaturesDisabled(t *testing.T) {
 		})
 	}
 }
+
+// glibPackages are the pkg-config packages of GLib, which libvips.so.42
+// holds: no pkg-config file of the libvips carrier may require one, or a
+// consumer's build would link a GLib of its own beside it.
+var glibPackages = []string{"glib-2.0", "gobject-2.0", "gio-2.0", "gmodule-2.0", "gmodule-no-export-2.0", "gthread-2.0"}
+
+// libvipsPkgConfigProblems reports a libvips-seerr stage that does not copy
+// build/libvips/ in, and each of pcs, the pkg-config files that directory
+// holds by name, that is not vips.pc.in, vips-cpp.pc.in and glib-2.0.pc.in
+// exactly; that does not set prefix from ${pcfiledir}; that requires any
+// package but vips, or vips from any file but vips-cpp's; whose Libs is
+// not its own library alone; or, for glib-2.0.pc.in, whose Libs names any
+// library at all.
+func libvipsPkgConfigProblems(containerfile string, pcs map[string]string) []string {
+	var problems []string
+	all := stages(containerfile)
+	at := slices.IndexFunc(all, func(s stage) bool { return s.name == "libvips-seerr" })
+	if at < 0 || !slices.Contains(all[at].lines, "COPY build/libvips/ /tmp/pkgconfig/") {
+		problems = append(problems, "the libvips-seerr stage does not COPY build/libvips/ /tmp/pkgconfig/")
+	}
+	want := map[string]struct{ requires, libs string }{
+		"vips.pc.in":     {"", "-L${libdir} -lvips"},
+		"vips-cpp.pc.in": {"vips", "-L${libdir} -lvips-cpp"},
+		"glib-2.0.pc.in": {"", ""},
+	}
+	if got, names := slices.Sorted(maps.Keys(pcs)), slices.Sorted(maps.Keys(want)); !slices.Equal(got, names) {
+		problems = append(problems, fmt.Sprintf("build/libvips/ holds %q, not %q", got, names))
+	}
+	for _, name := range slices.Sorted(maps.Keys(pcs)) {
+		w, known := want[name]
+		if !known {
+			continue
+		}
+		fields := map[string]string{}
+		for line := range strings.Lines(pcs[name]) {
+			line = strings.TrimSpace(line)
+			if key, value, ok := strings.Cut(line, ":"); ok && !strings.Contains(key, "=") && !strings.HasPrefix(line, "#") {
+				fields[key] = strings.TrimSpace(value)
+			}
+		}
+		if !strings.Contains(pcs[name], "\nprefix=${pcfiledir}/../..\n") {
+			problems = append(problems, fmt.Sprintf("build/libvips/%s does not set prefix=${pcfiledir}/../..", name))
+		}
+		for _, key := range []string{"Requires", "Requires.private"} {
+			for _, required := range strings.FieldsFunc(fields[key], func(r rune) bool { return r == ',' || r == ' ' }) {
+				if slices.Contains(glibPackages, required) {
+					problems = append(problems, fmt.Sprintf("build/libvips/%s's %s names %s, which libvips.so.42 holds", name, key, required))
+				}
+			}
+		}
+		if fields["Requires"] != w.requires || fields["Requires.private"] != "" {
+			problems = append(problems, fmt.Sprintf("build/libvips/%s requires %q and privately %q, not %q alone", name, fields["Requires"], fields["Requires.private"], w.requires))
+		}
+		if libs, ok := fields["Libs"]; !ok || libs != w.libs || fields["Libs.private"] != "" {
+			problems = append(problems, fmt.Sprintf("build/libvips/%s's Libs are %q and privately %q, not %q alone", name, libs, fields["Libs.private"], w.libs))
+		}
+		if name == "glib-2.0.pc.in" && strings.Contains(fields["Libs"]+" "+fields["Libs.private"], "-l") {
+			problems = append(problems, "build/libvips/glib-2.0.pc.in links a library: GLib's code is libvips.so.42's")
+		}
+	}
+	return problems
+}
+
+// TestLibvipsPkgConfig checks libvipsPkgConfigProblems against the
+// Containerfile and build/libvips/, and against each written in a way it
+// refuses.
+func TestLibvipsPkgConfig(t *testing.T) {
+	t.Parallel()
+	containerfile := read(t, "../Containerfile")
+	entries, err := os.ReadDir("libvips")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pcs := map[string]string{}
+	for _, e := range entries {
+		pcs[e.Name()] = read(t, filepath.Join("libvips", e.Name()))
+	}
+	for _, problem := range libvipsPkgConfigProblems(containerfile, pcs) {
+		t.Error(problem)
+	}
+	edit := func(name, old, replacement string) map[string]string {
+		mutant := maps.Clone(pcs)
+		mutant[name] = strings.Replace(mutant[name], old, replacement, 1)
+		return mutant
+	}
+	for name, mutant := range map[string]struct {
+		containerfile string
+		pcs           map[string]string
+	}{
+		"vips requires glib":        {containerfile, edit("vips.pc.in", "Libs:", "Requires: glib-2.0\nLibs:")},
+		"vips-cpp requires gobject": {containerfile, edit("vips-cpp.pc.in", "Requires: vips", "Requires: vips, gobject-2.0")},
+		"a private glib":            {containerfile, edit("vips.pc.in", "Libs:", "Requires.private: gio-2.0\nLibs:")},
+		"glib links a library":      {containerfile, edit("glib-2.0.pc.in", "Libs:", "Libs: -lglib-2.0")},
+		"glib links privately":      {containerfile, edit("glib-2.0.pc.in", "Libs:", "Libs.private: -lglib-2.0\nLibs:")},
+		"vips-cpp links glib":       {containerfile, edit("vips-cpp.pc.in", "-lvips-cpp", "-lvips-cpp -lglib-2.0")},
+		"a fixed prefix":            {containerfile, edit("vips.pc.in", "prefix=${pcfiledir}/../..", "prefix=/usr/local")},
+		"no glib-2.0.pc": {containerfile, func() map[string]string {
+			m := maps.Clone(pcs)
+			delete(m, "glib-2.0.pc.in")
+			return m
+		}()},
+		"not copied in": {strings.Replace(containerfile, "COPY build/libvips/ /tmp/pkgconfig/", "", 1), pcs},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if mutant.containerfile == containerfile && maps.Equal(mutant.pcs, pcs) {
+				t.Fatal("the mutant is unchanged: its edit no longer applies")
+			}
+			if len(libvipsPkgConfigProblems(mutant.containerfile, mutant.pcs)) == 0 {
+				t.Error("passes " + name)
+			}
+		})
+	}
+}

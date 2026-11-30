@@ -26,7 +26,7 @@ against, and no program.
 | `ghcr.io/divbast/ffmpeg:lidarr` | `ffmpeg` and `ffprobe`, side by side in `/bin`, with LAME, Ogg, Opus and Vorbis linked in; FFmpeg's licence under `/doc/ffmpeg/`, and the notice of each of those libraries under `/doc/mp3lame/`, `/doc/ogg/`, `/doc/opus/` and `/doc/vorbis/` | Lidarr is planned |
 | `ghcr.io/divbast/ffmpeg:servarr` | `ffprobe` alone, in `/bin`, with dav1d linked in and two patches to FFmpeg applied; FFmpeg's licence and the patches under `/doc/ffmpeg/` (`/doc/ffmpeg/patches/`), and dav1d's licence under `/doc/dav1d/` | Sonarr and Radarr are planned |
 | `ghcr.io/divbast/mediainfo:latest` | the `mediainfo` program in `/bin`, `libmediainfo.so.0` in `/lib`, and the licences of MediaInfo, MediaInfoLib, ZenLib and the code MediaInfoLib bundles under `/doc/mediainfo/` | Bazarr |
-| `ghcr.io/divbast/libvips:seerr` | `libvips.so.42` and `libvips-cpp.so.42` in `/lib`, with the links `libvips.so` and `libvips-cpp.so`, and the image libraries Seerr's image optimiser reaches linked in; the headers of libvips and GLib under `/include/`; `vips.pc` and `vips-cpp.pc` in `/lib/pkgconfig/`; and the licence files of libvips and of each library linked in under `/doc/libvips/` | Seerr is planned |
+| `ghcr.io/divbast/libvips:seerr` | `libvips.so.42` and `libvips-cpp.so.42` in `/lib`, with the links `libvips.so` and `libvips-cpp.so`, and the image libraries Seerr's image optimiser reaches linked in; the headers of libvips and GLib under `/include/`; `vips.pc`, `vips-cpp.pc` and `glib-2.0.pc` in `/lib/pkgconfig/`; and the licence files of libvips and of each library linked in under `/doc/libvips/` | Seerr is planned |
 | `:<tag>-amd64`, `:<tag>-arm64` | what each publish pushes first, to make the index above from | no one: not for use |
 | `:<tag>-staging` | the index each publish attests and verifies before it moves `:<tag>` to it | no one: not for use |
 
@@ -85,8 +85,11 @@ COPY --from=ghcr.io/divbast/libvips:seerr@sha256:<digest> / /opt/libvips/
 Then `PKG_CONFIG_PATH=/opt/libvips/lib/pkgconfig pkg-config --libs
 vips-cpp` prints `-L/opt/libvips/lib/pkgconfig/../../lib -lvips-cpp
 -lvips`, and nothing more. `libvips.so.42` holds GLib, GObject and GIO,
-and gives their functions to `libvips-cpp.so.42` and to sharp: so neither
-`.pc` file names a GLib package, and there is one GLib in the process.
+and gives their functions to `libvips-cpp.so.42` and to sharp: so no
+`.pc` file requires a GLib package, and there is one GLib in the process.
+sharp's build also asks pkg-config for `glib-2.0`, for GLib's headers:
+the carrier's `glib-2.0.pc` gives the headers under `/include/` and no
+library.
 `libvips-cpp.so.42` finds `libvips.so.42` in its own directory. The
 runtime needs `/lib/` and `/doc/libvips/`, not `/include/` or
 `/lib/pkgconfig/`.
@@ -164,8 +167,8 @@ arm64, `needs.txt` is:
 The licence notices the tool's licence requires sit under `/doc/<package>/`.
 In `libvips:seerr`, `/doc/libvips/<name>/` holds each library's: for
 libvips and each library built from source, every licence file its
-source holds, at its path there; for each DHI package, its `copyright`
-file.
+source holds, at its path there, dav1d's `doc/PATENTS` among them; for
+each DHI package, its `copyright` file.
 The SBOM names each licence by its SPDX identifier where there is one, and
 otherwise by the name the notice itself gives.
 
@@ -262,7 +265,9 @@ file, and these run for each tool:
   export; when `libvips.so.42` exports a symbol of any other library
   linked in; when `libvips-cpp.so.42` has no `RUNPATH` of `$ORIGIN`; and
   when `pkg-config`, reading the carrier's `.pc` files alone, gives for
-  `vips-cpp` more than the carrier's flags. The libraries built from
+  `vips-cpp` more than the carrier's flags, or any library for
+  `glib-2.0`, or when `vips/vips8` does not compile with the headers
+  pkg-config gives for `vips-cpp vips glib-2.0`, as sharp's build asks. The libraries built from
   source for it are checked as dav1d's are: each tag must name its
   commit, each `.pc` file must report the tag's release, each must be a
   static archive of position-independent code that calls the stack
@@ -335,7 +340,8 @@ Each build includes what its app uses and leaves out the rest:
   libexif for EXIF orientation, lcms2 for colour profiles, and
   libimagequant for PNG palettes. libheif decodes AV1 with dav1d and has
   no AV1 or HEVC encoder, so HEIF loads, and `heifsave`, which libvips
-  always builds with libheif, fails on every image. libvips' own formats,
+  always builds with libheif, fails on every image. Saving AVIF or HEIF
+  fails because no encoder is built: AV1 is decode-only. libvips' own formats,
   which need no library (its `.v` format, CSV, matrix and raw), are always
   built; PPM, Analyze and Radiance are off. Every other optional library
   is off, SVG, PDF, JPEG XL, JPEG 2000, OpenEXR, OpenSlide, ImageMagick
