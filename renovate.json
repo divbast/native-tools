@@ -263,28 +263,28 @@
       "matchDatasources": ["docker"],
       "matchDepNames": ["dhi.io/python"],
       "matchCurrentValue": "/^3\\.13\\./",
-      "allowedVersions": "<3.14"
+      "allowedVersions": "/^3\\.13\\./"
     },
     {
       "description": "The Python 3.15 runtime tree stays on Python 3.15, the release SABnzbd and Calibre run on, moving only within it, so that RUNTIME_PYTHON315 and the tree check-elf reads under that name hold what they say. It moves to a newer Python with those images.",
       "matchDatasources": ["docker"],
       "matchDepNames": ["dhi.io/python"],
       "matchCurrentValue": "/^3\\.15\\./",
-      "allowedVersions": "<3.16"
+      "allowedVersions": "/^3\\.15\\./"
     },
     {
       "description": "The ASP.NET Core runtime tree stays on .NET 10, the release Sonarr, Radarr and Lidarr run on, moving only within it. It moves to a newer major with those images.",
       "matchDatasources": ["docker"],
       "matchDepNames": ["dhi.io/aspnetcore"],
       "matchCurrentValue": "/^10\\./",
-      "allowedVersions": "<11"
+      "allowedVersions": "/^10\\./"
     },
     {
       "description": "Seerr runs on DHI's Node 22 (its stable release's engines.node). Lift with Seerr's own hold.",
       "matchDatasources": ["docker"],
       "matchDepNames": ["dhi.io/node"],
       "matchCurrentValue": "/^22\\./",
-      "allowedVersions": "<23"
+      "allowedVersions": "/^22\\./"
     }
   ]
 }
