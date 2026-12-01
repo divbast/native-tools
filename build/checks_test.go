@@ -647,3 +647,130 @@ func TestCheckPIC(t *testing.T) {
 		t.Errorf("check-pic.sh with no argument exited %d, want 2", r.code)
 	}
 }
+
+// stubPdftohtml stands in for the built pdftohtml. Asked for -v, it prints
+// version.txt beside it to stderr, as pdftohtml prints its version. Asked
+// to convert, as changedetection.io asks it, `pdftohtml -stdout - -s
+// out.pdf -i` with the PDF on stdin, it prints html.txt beside it, and
+// only when stdin is a PDF. It fails when the file it would print is
+// absent, and on any other call.
+const stubPdftohtml = `#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+if [[ "$*" == -v ]]; then
+	cat "${here}/version.txt" >&2
+	exit 0
+fi
+[[ "$*" == "-stdout - -s out.pdf -i" ]] || exit 3
+[[ "$(head -c 5)" == %PDF- ]] || exit 4
+cat "${here}/html.txt"
+`
+
+func TestCheckPoppler(t *testing.T) {
+	t.Parallel()
+	expected := read(t, filepath.Join("testdata", "poppler", "expected.txt"))
+	// html is what pdftohtml prints for the fixture, cut down: a page that
+	// holds each line of expected.txt.
+	var page strings.Builder
+	page.WriteString("<!DOCTYPE html>\n<html>\n<body>\n")
+	for line := range strings.Lines(expected) {
+		page.WriteString(`<p style="position:absolute" class="ft10"` + strings.TrimSuffix(line, "\n") + "\n")
+	}
+	page.WriteString("</body>\n</html>\n")
+	html := page.String()
+	const versionOK = "pdftohtml version 26.11.0\nCopyright 2005-2026 The Poppler Developers - http://poppler.freedesktop.org\n"
+	tests := []struct {
+		name string
+		// version replaces what pdftohtml -v prints, and noVersion makes it
+		// fail.
+		version   *string
+		noVersion bool
+		// html replaces what the conversion prints, and noHTML makes it
+		// fail.
+		html   *string
+		noHTML bool
+		// noBinary leaves no pdftohtml at all.
+		noBinary bool
+		// want are the ERROR lines, by a part of each.
+		want []string
+	}{
+		{name: "ok"},
+		{name: "no-binary", noBinary: true, want: []string{"is not an executable file"}},
+		{name: "another-version", version: new(strings.Replace(versionOK, "26.11.0", "26.10.0", 1)), want: []string{"names no pdftohtml version 26.11.0"}},
+		{name: "a-version-with-more", version: new(strings.Replace(versionOK, "26.11.0", "26.11.01", 1)), want: []string{"names no pdftohtml version 26.11.0"}},
+		{name: "version-failing", noVersion: true, want: []string{"pdftohtml -v failed"}},
+		{name: "conversion-failing", noHTML: true, want: []string{"failed on the fixture"}},
+		{
+			name: "text-missing", html: new(strings.Replace(html, "Tea 3.50 EUR", "Tea", 1)),
+			want: []string{"holds no line >Tea 3.50 EUR &amp; coffee 2.75 EUR</p>"},
+		},
+		{name: "text-unescaped", html: new(strings.ReplaceAll(html, "&amp;", "&")), want: []string{"holds no line >Tea 3.50 EUR &amp; coffee"}},
+		{name: "every-fault", noVersion: true, noHTML: true, want: []string{"pdftohtml -v failed", "failed on the fixture"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "out", "pdftohtml")
+			if !tt.noBinary {
+				write(t, bin, stubPdftohtml)
+				if err := os.Chmod(bin, 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
+					t.Fatal(err)
+				}
+			}
+			if !tt.noVersion {
+				write(t, filepath.Join(dir, "out", "version.txt"), *cmp.Or(tt.version, new(versionOK)))
+			}
+			if !tt.noHTML {
+				write(t, filepath.Join(dir, "out", "html.txt"), *cmp.Or(tt.html, new(html)))
+			}
+			fixture, err := filepath.Abs(filepath.Join("testdata", "poppler", "fixture.pdf"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			text, err := filepath.Abs(filepath.Join("testdata", "poppler", "expected.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			r := run(t, "check-poppler", []string{bin, "26.11.0", fixture, text}, nil)
+			if len(tt.want) == 0 {
+				if r.code != 0 {
+					t.Fatalf("check-poppler.sh exited %d:\n%s", r.code, r.stderr)
+				}
+				return
+			}
+			if r.code != 1 {
+				t.Fatalf("check-poppler.sh exited %d, want 1 naming %q:\n%s", r.code, tt.want, r.stderr)
+			}
+			lines := r.errorLines()
+			if len(lines) != len(tt.want) {
+				t.Fatalf("check-poppler.sh printed %d ERROR lines, want %d (%q):\n%s", len(lines), len(tt.want), tt.want, r.stderr)
+			}
+			for i, part := range tt.want {
+				if !strings.Contains(lines[i], part) {
+					t.Errorf("ERROR line %d is %q, want it to name %q", i+1, lines[i], part)
+				}
+			}
+		})
+	}
+}
+
+// TestCheckPopplerUsage checks that a wrong call is a usage error, not a
+// failed check, and that the fixture's text is not empty, which would
+// pass any output.
+func TestCheckPopplerUsage(t *testing.T) {
+	t.Parallel()
+	if r := run(t, "check-poppler", []string{"one", "two", "three"}, nil); r.code != 2 {
+		t.Errorf("check-poppler.sh with three arguments exited %d, want 2", r.code)
+	}
+	empty := filepath.Join(t.TempDir(), "empty.txt")
+	write(t, empty, "")
+	fixture, err := filepath.Abs(filepath.Join("testdata", "poppler", "fixture.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := run(t, "check-poppler", []string{"/nonexistent", "26.11.0", fixture, empty}, nil); r.code != 2 {
+		t.Errorf("check-poppler.sh with an empty TEXT exited %d, want 2", r.code)
+	}
+}

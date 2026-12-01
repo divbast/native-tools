@@ -46,10 +46,11 @@ this project's one record of LLM involvement.
   Containerfile stage that builds the carrier, then the variant's own build
   arguments, `KEY=value`, unquoted, with no comment after a value.
   `internal/variant` refuses any other shape; a `PACKAGE` that is not one
-  of `variant.Packages` (ffmpeg, libvips, mediainfo, unrar), so a new package is a
-  code change; and any key that no stage declares as an `ARG`, that is one
-  of the Containerfile's pins (an `ARG` with a default), that the build
-  sets, or that BuildKit reads undeclared (`BUILDKIT_*`, `*_PROXY`).
+  of `variant.Packages` (ffmpeg, libvips, mediainfo, poppler, unrar), so a
+  new package is a code change; and any key that no stage declares as an
+  `ARG`, that is one of the Containerfile's pins (an `ARG` with a
+  default), that the build sets, or that BuildKit reads undeclared
+  (`BUILDKIT_*`, `*_PROXY`).
   `build.yml`'s variants job lists the files through
   `cmd/native-tools-buildargs -matrix`, and the build and publish
   matrices and `stall.yml`'s slots come from that list, so a new file is a
@@ -72,11 +73,11 @@ this project's one record of LLM involvement.
   stops reading it as a directive
 - **Every ELF file a carrier holds passes check-elf.** Position-independent,
   bound at load, with RELRO, and needing no library that any consumer's
-  runtime does not ship: Bazarr's Python 3.13, SABnzbd's and Calibre's
-  Python 3.15, the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on,
-  and Seerr's Node 22, which `libvips:seerr`'s libraries are for. A
-  library the carrier ships itself, in its own `/lib`, needs no runtime
-  to ship it: a tool's stage passes check-elf the
+  runtime does not ship: Bazarr's Python 3.13, SABnzbd's, Calibre's and
+  changedetection.io's Python 3.15, the ASP.NET Core runtime Sonarr,
+  Radarr and Lidarr run on, and Seerr's Node 22, which `libvips:seerr`'s
+  libraries are for. A library the carrier ships itself, in its own
+  `/lib`, needs no runtime to ship it: a tool's stage passes check-elf the
   root it stages the carrier under, as a third argument. Each tree comes
   from that runtime image's `/usr/lib`, in the
   `check-elf` stage, which a tool's stage copies in after its build, so a
@@ -217,7 +218,18 @@ be English: short sentences, exact names, no generalisations.
   The stage fails too when a notice it ships, MediaInfoLib's bundled
   components' among them, is missing or no longer holds its notice.
   `check-variant` then runs mediainfo, and ctypes on the library, again in
-  the Python 3.13 runtime, the carrier mounted at `/usr/local/mediainfo`
+  the Python 3.13 runtime, the carrier mounted at `/usr/local/mediainfo`.
+  A poppler variant's stage runs `build/check-poppler.sh`: `pdftohtml -v`
+  must name the pinned poppler, and pdftohtml must turn
+  `build/testdata/poppler/fixture.pdf` into HTML that holds each line of
+  `expected.txt` beside it. The stage runs it from `/usr/local/bin`, the
+  carrier's `/lib` at `/usr/local/lib/poppler/`, under the Python 3.15
+  runtime tree's own loader, and fails when its `RUNPATH` is not
+  `$ORIGIN/../lib/poppler` alone or a library comes from anywhere else.
+  `check-variant` then runs it again in an image built FROM the Python
+  3.15 runtime that copies the carrier's files to those same paths, as an
+  app does, and the runtime's loader must map every library of `/lib`
+  from `/usr/local/lib/poppler/`
 - `just ci` runs every gate. Run it before committing; `just lint` is
   enough for a commit that changes only documentation. The gates that call
   GitHub take a fine-grained token in `GITHUB_TOKEN`

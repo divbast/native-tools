@@ -114,10 +114,11 @@ ARG MESON_VERSION=1.12.1
 ARG MESON_COMMIT=70598bb7825f0f804fb31ec2795de5e79e7692a0
 ARG NINJA_VERSION=v1.13.2
 ARG NINJA_COMMIT=3441b633c2fe2c494e958780ba0f4227b1327634
-# CMake, the build system libheif's build is written for: DHI's repository
-# has a cmake package, but not the jsoncpp library it needs. A release tag
-# and the commit it names. It builds nothing a carrier holds but libheif,
-# and only the libvips-deps stage copies it in. Renovate moves the pair in
+# CMake, the build system libheif's and poppler's builds are written for:
+# DHI's repository has a cmake package, but not the jsoncpp library it
+# needs. A release tag and the commit it names. It builds nothing a carrier
+# holds but libheif and poppler, and only the libvips-deps and
+# poppler-changedetection stages copy it in. Renovate moves the pair in
 # one PR, from CMake's release tags, and its regex needs the two adjacent
 # and in this order. Its stage fetches the commit and checks the tag still
 # names it.
@@ -167,6 +168,14 @@ ARG SELINUX_COMMIT=2233a23a4d4f1bf29054037babec13f30d038e65
 # checks the tag still names it.
 ARG LIBVIPS_VERSION=v8.18.7
 ARG LIBVIPS_COMMIT=24ad4d042940e6bf99a68871ba886ca8847c9c82
+# poppler's source, a release tag and the commit it names, from poppler's
+# repository on freedesktop.org's GitLab, which the poppler-changedetection
+# stage builds pdftohtml from. Its tags are annotated, and the commit is the
+# one its tag peels to. Renovate moves the two in one PR, from poppler's
+# release tags, and its regex needs them adjacent and in this order. The
+# stage fetches the commit and checks the tag still names it.
+ARG POPPLER_VERSION=poppler-26.11.0
+ARG POPPLER_COMMIT=82301134e41c86b4d65f652020c0059081211f38
 
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_PYTHON315} AS runtime-python315
@@ -1075,13 +1084,13 @@ COPY --from=mediainfo-records /records/ /records/
 LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
       org.opencontainers.image.description="MediaArea's mediainfo and libmediainfo.so.0, built from source on Docker Hardened Images, for an image to copy by digest"
 
-# CMake, which libheif's build needs, bootstrapped from source by its own
-# bootstrap script with the toolchain's g++ and make alone: with the
-# copies of jsoncpp, libuv, librhash, curl and the rest that CMake's source
-# holds, not the system's, and no OpenSSL; with a stack protector,
-# FORTIFY_SOURCE, PIE and full RELRO; and with no network. Fetched as
-# meson is, and cmake must report the tag's release. Only the libvips-deps
-# stage copies it in.
+# CMake, which libheif's and poppler's builds need, bootstrapped from
+# source by its own bootstrap script with the toolchain's g++ and make
+# alone: with the copies of jsoncpp, libuv, librhash, curl and the rest
+# that CMake's source holds, not the system's, and no OpenSSL; with a stack
+# protector, FORTIFY_SOURCE, PIE and full RELRO; and with no network.
+# Fetched as meson is, and cmake must report the tag's release. Only the
+# libvips-deps and poppler-changedetection stages copy it in.
 FROM toolchain AS cmake
 ARG CMAKE_VERSION
 ARG CMAKE_COMMIT
@@ -1999,3 +2008,376 @@ COPY --from=libvips-seerr /out/ /
 COPY --from=libvips-seerr-records /records/ /records/
 LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
       org.opencontainers.image.description="libvips' libvips.so.42 and libvips-cpp.so.42 for Seerr's sharp, with their image libraries linked in, built from source on Docker Hardened Images, for an image to copy by digest"
+
+# pdftohtml for changedetection.io, variants/poppler-changedetection.env:
+# poppler's pdftohtml alone, which changedetection.io runs on each PDF it
+# watches, `pdftohtml -stdout - -s out.pdf -i`, for the PDF's text as
+# HTML. poppler is built with CMake, from the cmake stage, as a static
+# library of position-independent code, which links into pdftohtml, with
+# every optional part off but the command-line programs, of which only
+# pdftohtml is built, and Brotli, for PDF streams compressed with it: no
+# Cairo, GLib, Qt, C++ bindings, NSS, GPGME, libcurl, lcms2, Boost or
+# HarfBuzz, and no image library, so that no package the build image holds
+# can switch one on. It reads FreeType, Fontconfig, Brotli and zlib from
+# DHI's packages, pinned as the toolchain's are,
+# which Renovate moves with them. DHI's static archives of libpng and
+# expat, which FreeType and Fontconfig need, are not position-independent
+# code on amd64, so FreeType and Fontconfig link shared, from DHI's
+# runtime packages, and the carrier ships in /lib each library they need
+# that not every runtime ships. For the SBOM, each package's version,
+# source package and the SHA-256 DHI's index gives its .deb, read before
+# the index is deleted.
+FROM toolchain AS poppler-changedetection
+ARG POPPLER_VERSION
+ARG POPPLER_COMMIT
+ARG TARGETARCH
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# One command a line, not joined by &&: bash ignores -e in a loop that is
+# part of an && list, and a failed check in one would pass unseen.
+RUN apt-get update; \
+    apt-get install -y --no-install-recommends \
+        fontconfig-config=2.15.0-2.3+deb13u0+dhi0 \
+        fonts-dejavu-core=2.37-8+deb13u0+dhi0 \
+        fonts-dejavu-mono=2.37-8+deb13u0+dhi0 \
+        libbrotli-dev=1.1.0-2+deb13u1+dhi2 \
+        libbrotli1=1.1.0-2+deb13u1+dhi2 \
+        libbz2-1.0=1.0.8-6+deb13u0+dhi2 \
+        libbz2-dev=1.0.8-6+deb13u0+dhi2 \
+        libexpat1-dev=2.9.0-1~deb13u1+dhi3 \
+        libexpat1=2.9.0-1~deb13u1+dhi3 \
+        libfontconfig-dev=2.15.0-2.3+deb13u0+dhi0 \
+        libfontconfig1=2.15.0-2.3+deb13u0+dhi0 \
+        libfreetype-dev=2.13.3+dfsg-1+deb13u2+dhi0 \
+        libfreetype6=2.13.3+dfsg-1+deb13u2+dhi0 \
+        libpng-dev=1.6.48-1+deb13u6+dhi0 \
+        libpng16-16t64=1.6.48-1+deb13u6+dhi0 \
+        uuid-dev=2.41.5-0+deb13u1+dhi3 \
+        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+        ; \
+    for package in libbrotli1 libbz2-1.0 libexpat1 libfontconfig1 libfreetype6 libpng16-16t64; do \
+        dpkg-query -W -f '${Version} ${source:Package}\n' "${package}" >/tmp/package; \
+        read -r version source </tmp/package; \
+        apt-cache show --no-all-versions "${package}=${version}" >/tmp/package; \
+        sha256=$(sed -n 's/^SHA256: //p' /tmp/package); \
+        [[ "${sha256}" =~ ^[0-9a-f]{64}$ ]]; \
+        echo "${package} ${version} ${source} ${sha256}" >>/tmp/dhi-packages; \
+    done; \
+    rm -rf /var/lib/apt/lists/* /tmp/package
+COPY --from=cmake /opt/cmake /opt/cmake
+# Fetched by commit, which git checks against its hash, and its tag asked
+# for separately, peeled, so a tag moved upstream fails the build.
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://gitlab.freedesktop.org/poppler/poppler.git "${POPPLER_COMMIT}" "${POPPLER_VERSION}" /src/poppler
+# POPPLER_SHARED names, once, each DHI library the carrier ships in /lib,
+# which the steps below all read.
+ENV POPPLER_SHARED="brotlicommon brotlidec bz2 expat fontconfig freetype png16"
+# poppler, static, of position-independent code, and pdftohtml alone, with
+# no network, so nothing is fetched behind the pins; with a stack
+# protector, FORTIFY_SOURCE, PIE and full RELRO. CMake keeps these flags
+# after its own. Every optional part is off by name, and Fontconfig, the
+# font configuration DHI's packages give, by name too. CMake only warns of
+# an option the project does not read, so the build fails on that warning:
+# an option a new release renamed would otherwise be dropped unseen.
+# pdftohtml's RUNPATH is $ORIGIN/../lib/poppler alone, as CMake writes it
+# for an install: a build's RUNPATH would end in an empty entry, which
+# searches the working directory. pdftohtml needs every library of
+# POPPLER_SHARED itself, whether or not it calls one: a RUNPATH serves only
+# the needs of the file that holds it, so the loader maps each from
+# /usr/local/lib/poppler/ before FreeType's or Fontconfig's own needs are
+# looked for, and those find the copies already mapped by their names.
+# DHI's libraries carry no RUNPATH of their own, and stay as DHI built
+# them. Again, the same shell: hadolint reads the RUN below as POSIX sh
+# after the ENV above, which BuildKit does not.
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+# $ORIGIN is the loader's, which CMake writes as it is, not the shell's
+# hadolint ignore=SC2016
+RUN --network=none shipped=(); \
+    for name in ${POPPLER_SHARED}; do \
+        shipped+=("-l${name}"); \
+    done; \
+    CFLAGS="-O2 -fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3" \
+        CXXFLAGS="-O2 -fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3" \
+        LDFLAGS="-pie -Wl,-z,relro,-z,now -Wl,--enable-new-dtags -Wl,--no-as-needed ${shipped[*]} -Wl,--as-needed" \
+        /opt/cmake/bin/cmake -S /src/poppler -B /tmp/poppler \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF \
+        -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib/poppler' \
+        -DFONT_CONFIGURATION=fontconfig -DENABLE_UTILS=ON \
+        -DENABLE_CPP=OFF -DENABLE_GLIB=OFF -DENABLE_GOBJECT_INTROSPECTION=OFF -DENABLE_QT5=OFF -DENABLE_QT6=OFF \
+        -DENABLE_NSS3=OFF -DENABLE_GPGME=OFF -DENABLE_LIBCURL=OFF -DENABLE_LCMS=OFF -DENABLE_BOOST=OFF \
+        -DENABLE_HARFBUZZ=OFF -DENABLE_BROTLI=ON -DENABLE_LIBOPENJPEG=OFF -DENABLE_LIBJPEG=OFF \
+        -DENABLE_LIBTIFF=OFF -DWITH_PNG=OFF -DWITH_Cairo=OFF \
+        -DBUILD_GTK_TESTS=OFF -DBUILD_QT5_TESTS=OFF -DBUILD_QT6_TESTS=OFF -DBUILD_CPP_TESTS=OFF \
+        -DBUILD_MANUAL_TESTS=OFF \
+        2>&1 | tee /tmp/poppler-configure.log \
+    && if grep -A20 'Manually-specified variables were not used' /tmp/poppler-configure.log >&2; then \
+        echo "CMake did not read the options above: this poppler names them otherwise" >&2; \
+        exit 1; \
+    fi \
+    && /opt/cmake/bin/cmake --build /tmp/poppler -j"$(nproc)" --target pdftohtml \
+    && install -D -m 0755 /tmp/poppler/utils/pdftohtml /out/pdftohtml
+# pdftohtml must call the stack protector's check and a FORTIFY_SOURCE
+# check, so the flags reached its build, and must need no poppler library:
+# poppler is linked in. Its RUNPATH must be $ORIGIN/../lib/poppler and
+# nothing else, with no RPATH, so that from /usr/local/bin/pdftohtml it
+# finds the carrier's /lib copied to /usr/local/lib/poppler/. Each nm and
+# readelf writes a file of its own before a check reads it, so one that
+# fails fails the build, never a check. $ORIGIN is the loader's, which
+# readelf prints as it is, not the shell's
+# hadolint ignore=SC2016
+RUN nm -D --undefined-only /out/pdftohtml >/tmp/symbols; \
+    grep -q ' U __stack_chk_fail' /tmp/symbols; \
+    grep -Eq ' U __[a-z]+_chk(@|$)' /tmp/symbols; \
+    readelf -d /out/pdftohtml >/tmp/dynamic; \
+    if grep -E '\(NEEDED\).*\[libpoppler' /tmp/dynamic >&2; then \
+        echo "pdftohtml needs a poppler library, above: poppler must link in" >&2; \
+        exit 1; \
+    fi; \
+    runpath=$(grep -E '\((RUNPATH|RPATH)\)' /tmp/dynamic || true); \
+    if [[ "${runpath}" != *'(RUNPATH)            Library runpath: [$ORIGIN/../lib/poppler]' || "${runpath}" == *$'\n'* ]]; then \
+        echo "pdftohtml's RUNPATH and RPATH are \"${runpath}\", not RUNPATH \$ORIGIN/../lib/poppler alone" >&2; \
+        exit 1; \
+    fi; \
+    rm /tmp/symbols /tmp/dynamic
+# The whole stage is the point: check-elf and the runtime trees it reads
+# sit at fixed paths in it, which the header above spells out
+# hadolint ignore=DL3067
+COPY --from=check-elf / /
+# The shared libraries the carrier ships: every library pdftohtml needs,
+# and each of those needs in turn, that not every runtime tree ships, each
+# DHI's file as DHI built it, with its soname a link to it, into /out/lib;
+# /tmp/shipped lists each file DHI installed, for the SBOM. They must be
+# exactly POPPLER_SHARED: FreeType, Fontconfig and those of their own
+# libraries that not every runtime ships, libpng, Brotli's decoder and its
+# common library, bzip2's library and expat. Then check-elf on pdftohtml
+# and on each ELF file of /out/lib, with the carrier's root. One command a
+# line, not joined by &&: bash ignores -e in a loop that is part of an &&
+# list.
+# /tmp/queue is a work list the loop reads while it appends each library's
+# own needs to it, which read takes up when it gets there
+# hadolint ignore=SC2094
+RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
+    install -d /records /out/lib; \
+    readelf -d /out/pdftohtml | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' >/tmp/queue; \
+    : >/tmp/shipped; \
+    while read -r name; do \
+        found=0; \
+        for tree in /runtimes/*/; do \
+            if compgen -G "${tree}usr/lib/${name}" >/dev/null || compgen -G "${tree}usr/lib/*-linux-gnu/${name}" >/dev/null; then \
+                found=$((found + 1)); \
+            fi; \
+        done; \
+        if ((found == 4)) || [[ -e "/out/lib/${name}" ]]; then \
+            continue; \
+        fi; \
+        file=$(readlink -f "${lib}/${name}"); \
+        if [[ ! -f "${file}" ]]; then \
+            echo "pdftohtml needs ${name}, which neither every runtime nor ${lib} holds" >&2; \
+            exit 1; \
+        fi; \
+        install -m 0644 "${file}" "/out/lib/${file##*/}"; \
+        if [[ "${file##*/}" != "${name}" ]]; then \
+            ln -s "${file##*/}" "/out/lib/${name}"; \
+        fi; \
+        echo "${file}" >>/tmp/shipped; \
+        readelf -d "${file}" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' >>/tmp/queue; \
+    done </tmp/queue; \
+    sed 's|.*/||; s|\.so.*||' /tmp/shipped | sort >/tmp/shipped.names; \
+    for name in ${POPPLER_SHARED}; do \
+        echo "lib${name}"; \
+    done | sort | diff -u - /tmp/shipped.names; \
+    check-elf /out/pdftohtml /pdftohtml /out >>/records/needs.txt; \
+    for file in /out/lib/*.so*; do \
+        if [[ ! -L "${file}" ]]; then \
+            check-elf "${file}" "/lib/${file##*/}" /out >>/records/needs.txt; \
+        fi; \
+    done; \
+    rm /tmp/queue /tmp/shipped.names
+# pdftohtml where changedetection.io's image puts it, /usr/local/bin, and
+# the carrier's /lib at /usr/local/lib/poppler/, with the Python 3.15
+# runtime tree changedetection.io runs on, and nothing else: run through
+# that tree's own loader, which is told to search the tree alone, and no
+# cache, so pdftohtml finds the carrier's libraries through its RUNPATH
+# alone. Every library it maps must come from /usr/local/lib/poppler/ or
+# the tree, and each library of /out/lib that the tree does not ship must
+# be mapped from /usr/local/lib/poppler/: the loader searches its
+# --library-path before a RUNPATH, so libbz2 and libexpat, which this tree
+# ships, come from it here, where in the runtime itself, whose tree is the
+# loader's default path, searched after the RUNPATH, they come from
+# /usr/local/lib/poppler/, which check-variant checks there. And
+# check-poppler must pass: pdftohtml -v must name the pinned release, and
+# pdftohtml must turn the fixture PDF into HTML that holds the fixture's
+# text.
+COPY --chmod=0755 build/check-poppler.sh /usr/local/bin/check-poppler
+COPY build/testdata/poppler/ /tmp/poppler-check/
+RUN tree="/runtimes/python3.15/usr/lib/$(gcc -dumpmachine)"; \
+    loader=("${tree}"/ld-linux-*.so.*); \
+    test -f "${loader[0]}"; \
+    install -D -m 0755 /out/pdftohtml /usr/local/bin/pdftohtml; \
+    install -d /usr/local/lib/poppler; \
+    cp -P /out/lib/* /usr/local/lib/poppler/; \
+    run=(env -u LD_LIBRARY_PATH "${loader[0]}" --inhibit-cache --library-path "${tree}"); \
+    "${run[@]}" --list /usr/local/bin/pdftohtml >/tmp/mapped; \
+    cat /tmp/mapped; \
+    if grep -v -E "=> (/usr/local/bin/\.\./lib/poppler/|/usr/local/lib/poppler/|${tree}/)" /tmp/mapped | grep -v -E "^[[:space:]]*(linux-vdso|/lib/ld-linux|${tree}/ld-linux)" >&2; then \
+        echo "pdftohtml maps the libraries above from outside /usr/local/lib/poppler/ and the Python 3.15 runtime" >&2; \
+        exit 1; \
+    fi; \
+    for file in /out/lib/*.so.*; do \
+        if [[ -L "${file}" ]]; then \
+            continue; \
+        fi; \
+        readelf -d "${file}" >/tmp/dynamic; \
+        soname=$(sed -n 's/.*(SONAME).*\[\(.*\)\]$/\1/p' /tmp/dynamic); \
+        if [[ -e "${tree}/${soname}" ]]; then \
+            continue; \
+        fi; \
+        if ! grep -Fq -e "=> /usr/local/bin/../lib/poppler/${soname} " -e "=> /usr/local/lib/poppler/${soname} " /tmp/mapped; then \
+            echo "${file##*/}, in the carrier's /lib, is not mapped from /usr/local/lib/poppler/ by its soname, ${soname}" >&2; \
+            exit 1; \
+        fi; \
+    done; \
+    printf '#!/bin/bash\nexec %s"$@"\n' "$(printf '%q ' "${run[@]}" /usr/local/bin/pdftohtml)" >/tmp/pdftohtml-python315; \
+    chmod 0755 /tmp/pdftohtml-python315; \
+    check-poppler /tmp/pdftohtml-python315 "${POPPLER_VERSION#poppler-}" /tmp/poppler-check/fixture.pdf /tmp/poppler-check/expected.txt; \
+    rm -rf /tmp/mapped /tmp/dynamic /tmp/pdftohtml-python315 /tmp/poppler-check /usr/local/bin/pdftohtml /usr/local/lib/poppler
+# The components, and the notices under /doc/poppler/: poppler, at the
+# release POPPLER_VERSION names, by its CPE and its purl, with the commit
+# it was built from, its licence the one its README-XPDF gives, which the
+# build checks it still gives, and that file with COPYING and COPYING3, the
+# two licences it names. And each DHI package that a shared library
+# shipped in /lib/ came from, by the package URL of that build, at the
+# version dpkg reports, with the SHA-256 of its .deb, and its copyright
+# file, as Debian writes it; its licence is the one that file gives for
+# Files: *, or each it gives when it has no such paragraph, by its SPDX id
+# where the name Debian gives is one, and by that name otherwise.
+# libfontconfig1's copyright file is not in Debian's machine-readable
+# form and names no licence: its one licence is SPDX's HPND-sell-variant,
+# by its text, which the build checks the file still holds. A package
+# that is not pinned above fails the build.
+RUN python3 - "${POPPLER_VERSION#poppler-}" "${POPPLER_COMMIT}" "${TARGETARCH}" >/records/sbom.cdx.json <<'PYTHON'
+import json, os, shutil, subprocess, sys, urllib.parse
+version, commit, arch = sys.argv[1:]
+DOC = "/out/doc/poppler"
+
+
+def fail(message):
+    sys.exit(f"ERROR: {message}")
+
+
+def holds(path, *phrases):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        body = " ".join(f.read().split())
+    missing = [p for p in phrases if p not in body]
+    if missing:
+        fail(f"{path} no longer holds {missing!r}, the terms the SBOM records")
+
+
+# Debian's licence names, as its copyright files give them, that are SPDX
+# ids or name one exactly.
+SPDX = {
+    "BSD-3-Clause": "BSD-3-Clause", "BSD-3-clause": "BSD-3-Clause", "Expat": "MIT", "MIT": "MIT", "Zlib": "Zlib",
+    "GPL-2+": "GPL-2.0-or-later", "LGPL-2.1+": "LGPL-2.1-or-later", "libpng-2.0": "libpng-2.0", "FTL": "FTL",
+}
+
+# The packages whose copyright file names no licence, each with the SPDX
+# id of the one licence it holds and the phrases of that licence's text.
+UNNAMED = {
+    "libfontconfig1": ("HPND-sell-variant", (
+        "Permission to use, copy, modify, distribute, and sell this software and its documentation for any purpose is hereby granted without fee, provided that the above copyright notice appear in all copies and that both that copyright notice and this permission notice appear in supporting documentation,",
+        "makes no representations about the suitability of this software for any purpose. It is provided \"as is\" without express or implied warranty.",
+    )),
+}
+
+holds("/src/poppler/README-XPDF", "GPL v2 only", "GPL v3 only", "COPYING for GPL v2, COPYING3 for GPL v3.")
+holds("/src/poppler/COPYING", "GNU GENERAL PUBLIC LICENSE", "Version 2, June 1991")
+holds("/src/poppler/COPYING3", "GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007")
+os.makedirs(DOC, exist_ok=True)
+for notice in ("README-XPDF", "COPYING", "COPYING3"):
+    shutil.copyfile(f"/src/poppler/{notice}", f"{DOC}/{notice}")
+components = [
+    {
+        "type": "application",
+        "name": "poppler",
+        "version": version,
+        "description": "poppler's pdftohtml, with poppler linked in statically",
+        "cpe": f"cpe:2.3:a:freedesktop:poppler:{version}:*:*:*:*:*:*:*",
+        "purl": f"pkg:generic/poppler@{version}?vcs_url=" + urllib.parse.quote(f"git+https://gitlab.freedesktop.org/poppler/poppler.git@{commit}", safe=""),
+        "licenses": [{"expression": "GPL-2.0-only OR GPL-3.0-only"}],
+        "pedigree": {"commits": [{"uid": commit, "url": f"https://gitlab.freedesktop.org/poppler/poppler/-/commit/{commit}"}]},
+    },
+]
+
+
+def owner(path):
+    found = subprocess.run(["dpkg", "-S", path], capture_output=True, text=True, check=False)
+    if found.returncode != 0:
+        fail(f"no DHI package owns {path}")
+    return found.stdout.split(":")[0]
+
+
+def licence(path):
+    """The licences of a Debian copyright file: Files: *'s, or every one."""
+    with open(path, encoding="utf-8") as f:
+        paragraphs = f.read().split("\n\n")
+    names = []
+    for paragraph in paragraphs:
+        fields = dict(line.split(": ", 1) for line in paragraph.splitlines() if ": " in line and not line.startswith(" "))
+        name = fields.get("License", "").split("\n")[0].strip()
+        if fields.get("Files") == "*" and name:
+            return [name]
+        if "Files" in fields and name and name not in names:
+            names.append(name)
+    if not names:
+        fail(f"{path} gives no licence for any file")
+    return names
+
+
+# The shared libraries the carrier ships in /lib/, by the package each
+# came from.
+shipped = {}
+with open("/tmp/shipped", encoding="utf-8") as f:
+    for path in (line.strip() for line in f if line.strip()):
+        shipped.setdefault(owner(path), []).append(os.path.basename(path))
+with open("/tmp/dhi-packages", encoding="utf-8") as f:
+    installed = {line.split()[0]: line.split()[1:] for line in f if line.strip()}
+for package in sorted(shipped):
+    if package not in installed:
+        fail(f"{package} holds {shipped[package]}, which the carrier ships, and is not one of the packages the stage pins")
+    pkg_version, source, sha256 = installed[package]
+    path = os.path.realpath(f"/usr/share/doc/{package}/copyright")
+    os.makedirs(f"{DOC}/{package}", exist_ok=True)
+    shutil.copyfile(path, f"{DOC}/{package}/copyright")
+    if package in UNNAMED:
+        spdx, phrases = UNNAMED[package]
+        holds(path, *phrases)
+        licences = [{"license": {"id": spdx}}]
+    else:
+        licences = [{"license": {"id": SPDX[n]}} if n in SPDX else {"license": {"name": n}} for n in licence(path)]
+    quoted = urllib.parse.quote(pkg_version, safe="")
+    components.append({
+        "type": "library",
+        "name": package,
+        "version": pkg_version,
+        "purl": f"pkg:deb/dhi/{package}@{quoted}?arch={arch}&distro=dhi-13&upstream={source}",
+        "description": f"DHI's {package}, whose {', '.join(sorted(shipped[package]))} ships in /lib/",
+        "licenses": licences,
+        "hashes": [{"alg": "SHA-256", "content": sha256}],
+    })
+json.dump({"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "components": components}, sys.stdout, indent=2)
+print()
+PYTHON
+
+FROM poppler-changedetection AS poppler-changedetection-records
+ARG PACKAGE
+ARG TAG
+ARG TARGETARCH
+ARG TOOLCHAIN_IMAGE
+ARG RECIPE_SHA256
+COPY --chmod=0755 build/records.sh /tmp/records.sh
+RUN /tmp/records.sh
+
+FROM scratch AS poppler-changedetection-carrier
+COPY --from=poppler-changedetection /out/ /
+COPY --from=poppler-changedetection-records /records/ /records/
+LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
+      org.opencontainers.image.description="poppler's pdftohtml for changedetection.io, with the shared libraries it needs, built from source on Docker Hardened Images, for an image to copy by digest"
