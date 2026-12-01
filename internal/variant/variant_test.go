@@ -162,6 +162,23 @@ func TestPackagesLibvips(t *testing.T) {
 	}
 }
 
+// TestPackagesPoppler accepts poppler as a package, and refuses a name that
+// only starts like it, with the message any unknown package gets.
+func TestPackagesPoppler(t *testing.T) {
+	t.Parallel()
+	got, err := variant.Parse("variants/poppler-changedetection.env", "poppler-changedetection", []byte("PACKAGE=poppler\nTAG=changedetection\nTARGET=poppler-carrier\n"), inputs)
+	if err != nil {
+		t.Fatalf("Parse(PACKAGE=poppler) error = %v, want none", err)
+	}
+	if got.Package != "poppler" || got.Tag != "changedetection" {
+		t.Errorf("Parse(PACKAGE=poppler) = %+v, want package poppler, tag changedetection", got)
+	}
+	_, err = variant.Parse("variants/popplerx-changedetection.env", "popplerx-changedetection", []byte("PACKAGE=popplerx\nTAG=changedetection\nTARGET=poppler-carrier\n"), inputs)
+	if !errors.Is(err, variant.ErrValue) || !strings.Contains(err.Error(), "variants/popplerx-changedetection.env:1: PACKAGE") {
+		t.Errorf("Parse(PACKAGE=popplerx) error = %v, want ErrValue naming :1: PACKAGE", err)
+	}
+}
+
 func reflectZero(v *variant.Variant) bool {
 	return v.Name == "" && v.Package == "" && v.Tag == "" && v.Target == "" && len(v.BuildArgs()) == 0
 }

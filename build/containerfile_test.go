@@ -717,3 +717,209 @@ func TestLibvipsPkgConfig(t *testing.T) {
 		})
 	}
 }
+
+// popplerProblems reports a Containerfile whose POPPLER_VERSION, a
+// poppler-<release> tag, is not immediately followed by POPPLER_COMMIT, a
+// full commit; whose poppler-changedetection stage, FROM the toolchain,
+// does not declare both and fetch through fetch-commit from poppler's
+// repository on freedesktop.org's GitLab, by that commit and that tag; or
+// whose pins no custom manager of renovate.json reads, as one pair from
+// that repository's GitLab tags, with a versioning that reads the pinned
+// tag and no prerelease of it.
+func popplerProblems(containerfile, renovate string) []string {
+	var problems []string
+	var config struct {
+		CustomManagers []struct {
+			customManager
+
+			RegistryURL string `json:"registryUrlTemplate"`
+		} `json:"customManagers"`
+	}
+	if err := json.Unmarshal([]byte(renovate), &config); err != nil {
+		return []string{fmt.Sprintf("renovate.json does not parse: %v", err)}
+	}
+	m := regexp.MustCompile(`(?m)^ARG POPPLER_VERSION=(poppler-\S+)\nARG POPPLER_COMMIT=[0-9a-f]{40}$`).FindStringSubmatch(containerfile)
+	if m == nil {
+		problems = append(problems, "the Containerfile has no ARG POPPLER_VERSION=poppler-<release> with ARG POPPLER_COMMIT=<commit> on the line beneath it")
+	}
+	all := stages(containerfile)
+	at := slices.IndexFunc(all, func(s stage) bool { return s.name == "poppler-changedetection" && s.from == "toolchain" })
+	if at < 0 {
+		problems = append(problems, "the Containerfile has no stage FROM toolchain AS poppler-changedetection")
+	} else {
+		s := all[at]
+		if !slices.Contains(s.lines, "ARG POPPLER_VERSION") || !slices.Contains(s.lines, "ARG POPPLER_COMMIT") {
+			problems = append(problems, "the poppler-changedetection stage does not declare ARG POPPLER_VERSION and ARG POPPLER_COMMIT")
+		}
+		const fetch = `fetch-commit https://gitlab.freedesktop.org/poppler/poppler.git "${POPPLER_COMMIT}" "${POPPLER_VERSION}" `
+		if !strings.Contains(strings.Join(s.lines, "\n"), fetch) {
+			problems = append(problems, "the poppler-changedetection stage does not run "+fetch+"<dest>")
+		}
+	}
+	const want = `ARG POPPLER_VERSION=(?<currentValue>\S+)\nARG POPPLER_COMMIT=(?<currentDigest>[0-9a-f]{40})`
+	if !slices.ContainsFunc(config.CustomManagers, func(c struct {
+		customManager
+
+		RegistryURL string `json:"registryUrlTemplate"`
+	},
+	) bool {
+		return slices.Equal(c.MatchStrings, []string{want}) && c.DepNameTemplate == "poppler/poppler" &&
+			c.Datasource == "gitlab-tags" && c.RegistryURL == "https://gitlab.freedesktop.org" &&
+			m != nil && stableOnly(c.Versioning, m[1])
+	}) {
+		problems = append(problems, fmt.Sprintf("renovate.json has no custom manager matching %q from poppler/poppler's gitlab-tags on https://gitlab.freedesktop.org whose versioning reads the pinned tag and no prerelease of it", want))
+	}
+	return problems
+}
+
+// TestPopplerPins checks popplerProblems against the Containerfile and
+// renovate.json, and against each written in a way it refuses.
+func TestPopplerPins(t *testing.T) {
+	t.Parallel()
+	containerfile, renovate := read(t, "../Containerfile"), read(t, "../renovate.json")
+	for _, problem := range popplerProblems(containerfile, renovate) {
+		t.Error(problem)
+	}
+	for name, mutant := range map[string][2]string{
+		"pins apart": {
+			regexp.MustCompile(`(ARG POPPLER_VERSION=\S+\n)`).ReplaceAllString(containerfile, "${1}ARG POPPLER_NOTE=x\n"), renovate,
+		},
+		"a short commit": {
+			regexp.MustCompile(`(ARG POPPLER_COMMIT=[0-9a-f]{12})[0-9a-f]{28}`).ReplaceAllString(containerfile, "${1}"), renovate,
+		},
+		"a tag without its prefix": {
+			strings.Replace(containerfile, "ARG POPPLER_VERSION=poppler-", "ARG POPPLER_VERSION=", 1), renovate,
+		},
+		"a fetch by another tag": {
+			strings.Replace(containerfile, `"${POPPLER_COMMIT}" "${POPPLER_VERSION}"`, `"${POPPLER_COMMIT}" "poppler-26.01.0"`, 1), renovate,
+		},
+		"a fetch from a mirror": {
+			strings.Replace(containerfile, "https://gitlab.freedesktop.org/poppler/poppler.git", "https://github.com/freedesktop/poppler.git", 1), renovate,
+		},
+		"built elsewhere": {
+			strings.Replace(containerfile, "FROM toolchain AS poppler-changedetection\n", "FROM toolchain AS poppler-build\n", 1), renovate,
+		},
+		"no manager": {
+			containerfile, strings.Replace(renovate, `"depNameTemplate": "poppler/poppler"`, `"depNameTemplate": "freedesktop/poppler"`, 1),
+		},
+		"a manager on github": {
+			containerfile, strings.Replace(renovate, `"registryUrlTemplate": "https://gitlab.freedesktop.org"`, `"registryUrlTemplate": "https://github.com"`, 1),
+		},
+		"a manager admitting anything": {
+			containerfile, regexp.MustCompile(`"regex:\^poppler-[^"]*"`).ReplaceAllString(renovate, `"loose"`),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if mutant[0] == containerfile && mutant[1] == renovate {
+				t.Fatal("the mutant is unchanged: its edit no longer applies")
+			}
+			if len(popplerProblems(mutant[0], mutant[1])) == 0 {
+				t.Error("passes " + name)
+			}
+		})
+	}
+}
+
+// popplerOff are the CMake options the poppler-changedetection stage must
+// set, each switching off a part of poppler pdftohtml does not need, so
+// that no package the build image holds can switch one on; and popplerOn
+// those that must stay on: the command-line utilities, of which the stage
+// installs pdftohtml alone; Brotli, for PDF streams compressed with it,
+// whose decoder FreeType needs anyway; and Fontconfig, as the font
+// configuration.
+var (
+	popplerOff = []string{
+		"-DBUILD_CPP_TESTS=OFF", "-DBUILD_GTK_TESTS=OFF", "-DBUILD_MANUAL_TESTS=OFF", "-DBUILD_QT5_TESTS=OFF",
+		"-DBUILD_QT6_TESTS=OFF", "-DBUILD_SHARED_LIBS=OFF", "-DENABLE_BOOST=OFF", "-DENABLE_CPP=OFF",
+		"-DENABLE_GLIB=OFF", "-DENABLE_GOBJECT_INTROSPECTION=OFF", "-DENABLE_GPGME=OFF", "-DENABLE_HARFBUZZ=OFF",
+		"-DENABLE_LCMS=OFF", "-DENABLE_LIBCURL=OFF", "-DENABLE_LIBJPEG=OFF", "-DENABLE_LIBOPENJPEG=OFF",
+		"-DENABLE_LIBTIFF=OFF", "-DENABLE_NSS3=OFF", "-DENABLE_QT5=OFF", "-DENABLE_QT6=OFF", "-DWITH_Cairo=OFF",
+		"-DWITH_PNG=OFF",
+	}
+	popplerOn = []string{"-DENABLE_BROTLI=ON", "-DENABLE_UTILS=ON", "-DFONT_CONFIGURATION=fontconfig"}
+)
+
+// popplerOptionProblems reports a poppler-changedetection stage that does
+// not run CMake's configure step exactly once, with every option of
+// popplerOff and popplerOn, and no option that switches anything else on.
+func popplerOptionProblems(containerfile string) []string {
+	all := stages(containerfile)
+	at := slices.IndexFunc(all, func(s stage) bool { return s.name == "poppler-changedetection" })
+	if at < 0 {
+		return []string{"the Containerfile has no stage poppler-changedetection"}
+	}
+	var configures [][]string
+	var run []string
+	for _, line := range all[at].lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		run = append(run, strings.Fields(strings.TrimSuffix(trimmed, "\\"))...)
+		if strings.HasSuffix(trimmed, "\\") {
+			continue
+		}
+		if i := slices.Index(run, "-S"); i > 0 && strings.HasSuffix(run[i-1], "/cmake") {
+			configures = append(configures, run[i:])
+		}
+		run = nil
+	}
+	if len(configures) != 1 {
+		return []string{fmt.Sprintf("the poppler-changedetection stage runs CMake's configure step %d times, not once", len(configures))}
+	}
+	var problems []string
+	set := map[string]bool{}
+	for _, arg := range configures[0] {
+		arg = strings.Trim(arg, `"';`)
+		if !strings.HasPrefix(arg, "-D") {
+			continue
+		}
+		set[arg] = true
+		name, value, _ := strings.Cut(arg, "=")
+		if strings.HasPrefix(name, "-DENABLE_") || strings.HasPrefix(name, "-DWITH_") || strings.HasPrefix(name, "-DBUILD_") {
+			if value != "OFF" && !slices.Contains(popplerOn, arg) {
+				problems = append(problems, fmt.Sprintf("the poppler-changedetection stage's CMake sets %s, not OFF", arg))
+			}
+		}
+	}
+	for _, want := range slices.Concat(popplerOff, popplerOn) {
+		if !set[want] {
+			problems = append(problems, "the poppler-changedetection stage's CMake does not set "+want)
+		}
+	}
+	return problems
+}
+
+// TestPopplerOptionsOff checks popplerOptionProblems against the
+// Containerfile, and against the stage written each way it refuses.
+func TestPopplerOptionsOff(t *testing.T) {
+	t.Parallel()
+	containerfile := read(t, "../Containerfile")
+	for _, problem := range popplerOptionProblems(containerfile) {
+		t.Error(problem)
+	}
+	for name, mutant := range map[string]string{
+		"lcms on":          strings.Replace(containerfile, "-DENABLE_LCMS=OFF", "-DENABLE_LCMS=ON", 1),
+		"no qt6 option":    strings.Replace(containerfile, "-DENABLE_QT6=OFF ", "", 1),
+		"openjpeg as none": strings.Replace(containerfile, "-DENABLE_LIBOPENJPEG=OFF", "-DENABLE_LIBOPENJPEG=none", 1),
+		"cairo searched":   strings.Replace(containerfile, "-DWITH_Cairo=OFF", "-DWITH_Cairo=ON", 1),
+		"shared":           strings.Replace(containerfile, "-DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=ON", 1),
+		"no utils":         strings.Replace(containerfile, "-DENABLE_UTILS=ON", "-DENABLE_UTILS=OFF", 1),
+		"no brotli":        strings.Replace(containerfile, "-DENABLE_BROTLI=ON", "-DENABLE_BROTLI=OFF", 1),
+		"a generic font":   strings.Replace(containerfile, "-DFONT_CONFIGURATION=fontconfig", "-DFONT_CONFIGURATION=generic", 1),
+		"no stage":         strings.Replace(containerfile, "AS poppler-changedetection\n", "AS poppler-build\n", 1),
+		"configured twice": strings.Replace(containerfile, "FROM toolchain AS poppler-changedetection\n", "FROM toolchain AS poppler-changedetection\nRUN /opt/cmake/bin/cmake -S /src/x -B /tmp/x\n", 1),
+		"an extra feature": strings.Replace(containerfile, "-DENABLE_LCMS=OFF", "-DENABLE_LCMS=OFF -DENABLE_ZLIB_UNCOMPRESS=ON", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if mutant == containerfile {
+				t.Fatal("the mutant is the Containerfile unchanged: its edit no longer applies")
+			}
+			if len(popplerOptionProblems(mutant)) == 0 {
+				t.Error("passes a stage with " + name)
+			}
+		})
+	}
+}

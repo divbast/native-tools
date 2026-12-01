@@ -75,13 +75,16 @@ build-variant VARIANT:
 # to variants/VARIANT.expect. A mediainfo variant's stage runs build/check-mediainfo.sh, and
 # this then runs mediainfo and loads libmediainfo.so.0 through ctypes again
 # in the Python 3.13 runtime, from /usr/local/mediainfo, where knowit looks
-# for them. A variant with no check is refused before anything is built.
+# for them. A poppler variant's stage runs build/check-poppler.sh, and this
+# then runs pdftohtml again in the Python 3.15 runtime, from
+# /usr/local/bin, its /lib at /usr/local/lib/poppler. A variant with no check is refused before anything is
+# built.
 check-variant VARIANT:
     #!/usr/bin/env bash
     set -euo pipefail
     VARIANT={{ quote(VARIANT) }}
     case "${VARIANT}" in
-    ffmpeg-* | libvips-* | mediainfo-*) ;;
+    ffmpeg-* | libvips-* | mediainfo-* | poppler-*) ;;
     *)
         echo "check-variant: no check for ${VARIANT}" >&2
         exit 1
@@ -90,6 +93,10 @@ check-variant VARIANT:
     {{ just_executable() }} build-variant "${VARIANT}"
     if [[ "${VARIANT}" == ffmpeg-* || "${VARIANT}" == libvips-* ]]; then
         echo "check-variant: ${VARIANT}'s build holds it to variants/${VARIANT}.expect, and passed"
+        exit 0
+    fi
+    if [[ "${VARIANT}" == poppler-* ]]; then
+        {{ just_executable() }} _check-poppler-runtime "${VARIANT}"
         exit 0
     fi
     {{ just_executable() }} _check-mediainfo-runtime "${VARIANT}"
@@ -120,6 +127,75 @@ _check-mediainfo-runtime VARIANT:
         exit 1
     fi
     echo "check-variant: ${VARIANT}'s mediainfo prints ${want}, and ctypes loads its libmediainfo.so.0 in ${runtime%%@*}"
+
+# A poppler variant's carrier, built, run where changedetection.io runs
+# pdftohtml: in an image built FROM the Python 3.15 runtime that copies
+# /pdftohtml to /usr/local/bin/pdftohtml and /lib to /usr/local/lib/poppler,
+# as the app's image does, run with no LD_LIBRARY_PATH. A build, not a
+# mount, so that Docker and Podman both run it. The runtime's loader, asked
+# to list what pdftohtml maps, must map each library of
+# /usr/local/lib/poppler from there, through pdftohtml's RUNPATH;
+# pdftohtml -v must name the Containerfile's poppler; and pdftohtml must
+# turn the fixture PDF on stdin into HTML holding the fixture's text, as
+# changedetection.io runs it.
+_check-poppler-runtime VARIANT:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    VARIANT={{ quote(VARIANT) }}
+    runtime=$(sed -n 's/^ARG RUNTIME_PYTHON315=//p' Containerfile)
+    want="pdftohtml version $(sed -n 's/^ARG POPPLER_VERSION=poppler-//p' Containerfile)"
+    carrier="localhost/native-tools:${VARIANT}"
+    image="localhost/native-tools:${VARIANT}-runtime"
+    context=$(mktemp -d)
+    trap '{{ ENGINE }} rmi "${image}" >/dev/null 2>&1 || true; rm -rf "${context}"' EXIT
+    printf '%s\n' "FROM ${runtime}" \
+        "COPY --from=${carrier} /pdftohtml /usr/local/bin/pdftohtml" \
+        "COPY --from=${carrier} /lib/ /usr/local/lib/poppler/" >"${context}/Containerfile"
+    {{ ENGINE }} build -q -t "${image}" -f "${context}/Containerfile" "${context}" >/dev/null
+    container=({{ ENGINE }} run --rm -i --network none)
+    run=("${container[@]}" --entrypoint /usr/local/bin/pdftohtml "${image}")
+    python=("${container[@]}" --entrypoint python3 "${image}" -I -c)
+    list="import glob, os
+    l = glob.glob('/usr/lib/*-linux-gnu/ld-linux-*.so.*')[0]
+    os.execv(l, [l, '--list', '/usr/local/bin/pdftohtml'])"
+    links="import os
+    d = '/usr/local/lib/poppler'
+    print('\n'.join(sorted(n for n in os.listdir(d) if os.path.islink(os.path.join(d, n)))))"
+    mapped=$("${python[@]}" "${list}" </dev/null) || true
+    shipped=$("${python[@]}" "${links}" </dev/null) || true
+    banner=$("${run[@]}" -v 2>&1 </dev/null) || true
+    html=$("${run[@]}" -stdout - -s out.pdf -i <build/testdata/poppler/fixture.pdf) || true
+    failed=0
+    if [[ -z "${shipped}" ]]; then
+        echo "check-variant: in ${runtime}, /usr/local/lib/poppler holds no soname link" >&2
+        failed=1
+    fi
+    while IFS= read -r soname; do
+        from="${soname} => /usr/local/bin/../lib/poppler/${soname} "
+        if [[ -n "${soname}" ]] && ! grep -Fq "${from}" <<<"${mapped}"; then
+            printf 'check-variant: in %s, pdftohtml does not map %s from %s through its RUNPATH\n' \
+                "${runtime}" "${soname}" /usr/local/lib/poppler >&2
+            failed=1
+        fi
+    done <<<"${shipped}"
+    if ! grep -Fxq "${want}" <<<"${banner}"; then
+        printf 'check-variant: in %s, pdftohtml -v printed "%s", not %s\n' \
+            "${runtime}" "${banner}" "${want}" >&2
+        failed=1
+    fi
+    while IFS= read -r line; do
+        if ! grep -Fq -- "${line}" <<<"${html}"; then
+            printf "check-variant: in %s, pdftohtml's HTML for the fixture holds no line %s\n" \
+                "${runtime}" "${line}" >&2
+            failed=1
+        fi
+    done <build/testdata/poppler/expected.txt
+    if ((failed)); then
+        exit 1
+    fi
+    printf "check-variant: %s's pdftohtml maps %s through its RUNPATH, prints %s, %s %s\n" \
+        "${VARIANT}" /usr/local/lib/poppler "${want}" \
+        "and turns the fixture into its HTML in" "${runtime%%@*}"
 
 # Every lint gate and the Go tests: CI runs this recipe, so the tests gate
 # every pull request. BuildKit's own checks run in every build instead, as

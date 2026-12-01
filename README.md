@@ -3,12 +3,12 @@
 
 # native-tools
 
-The native tools divbast's images run: unrar, FFmpeg, MediaInfo and
-libvips, each built once here from source on Docker Hardened Images, and
-attested. Each
-variant is published as a carrier, `ghcr.io/divbast/<package>:<tag>`, an
-image built `FROM scratch` that holds the tool's files and the records of
-how they were built under `/records/`. An app copies a tool from a carrier
+The native tools divbast's images run: unrar, FFmpeg, MediaInfo, libvips
+and poppler's pdftohtml, each built once here from source on Docker
+Hardened Images, and attested. Each variant is published as a carrier,
+`ghcr.io/divbast/<package>:<tag>`, an image built `FROM scratch` that
+holds the tool's files and the records of how they were built under
+`/records/`. An app copies a tool from a carrier
 by digest, once its CI has verified the carrier's attestation.
 
 A carrier is not a runnable image. Its tools link glibc and a few other
@@ -27,6 +27,7 @@ against, and no program.
 | `ghcr.io/divbast/ffmpeg:servarr` | `ffprobe` alone, in `/bin`, with dav1d linked in and two patches to FFmpeg applied; FFmpeg's licence and the patches under `/doc/ffmpeg/` (`/doc/ffmpeg/patches/`), and dav1d's licence under `/doc/dav1d/` | Sonarr and Radarr are planned |
 | `ghcr.io/divbast/mediainfo:latest` | the `mediainfo` program in `/bin`, `libmediainfo.so.0` in `/lib`, and the licences of MediaInfo, MediaInfoLib, ZenLib and the code MediaInfoLib bundles under `/doc/mediainfo/` | Bazarr |
 | `ghcr.io/divbast/libvips:seerr` | `libvips.so.42` and `libvips-cpp.so.42` in `/lib`, with the links `libvips.so` and `libvips-cpp.so`, and the shared image libraries libvips loads, DHI's libtiff, libpng, libjpeg-turbo, expat, Lerc, libwebp, libwebpmux, libwebpdemux, libsharpyuv, jbig, libdeflate and liblzma, each with its soname link, also in `/lib`; the other image libraries Seerr's image optimiser reaches linked into `libvips.so.42`; the headers of libvips and GLib under `/include/`; `vips.pc`, `vips-cpp.pc` and `glib-2.0.pc` in `/lib/pkgconfig/`; and the licence files of libvips and of each library linked in under `/doc/libvips/` | Seerr is planned |
+| `ghcr.io/divbast/poppler:changedetection` | poppler's `pdftohtml` alone, at `/pdftohtml`, with poppler linked in; in `/lib`, the shared libraries it needs that not every runtime checked ships, DHI's FreeType, Fontconfig, libpng, Brotli's `libbrotlidec` and `libbrotlicommon`, bzip2's `libbz2` and expat, each with its soname link; and poppler's licence files, `COPYING`, `COPYING3` and `README-XPDF`, and each of those packages' `copyright` file, under `/doc/poppler/` | changedetection.io is planned |
 | `:<tag>-amd64`, `:<tag>-arm64` | what each publish pushes first, to make the index above from | no one: not for use |
 | `:<tag>-staging` | the index each publish attests and verifies before it moves `:<tag>` to it | no one: not for use |
 
@@ -100,6 +101,25 @@ copies `libvips.so.42` already loaded. `libvips-cpp.so.42` finds
 `libvips.so.42` the same way. The runtime needs `/lib/` and
 `/doc/libvips/`, not `/include/` or `/lib/pkgconfig/`.
 
+`poppler:changedetection` holds `pdftohtml` and, in `/lib`, the shared
+libraries it needs that the runtime may not ship. An app copies the
+program to `/usr/local/bin/pdftohtml` and the whole of `/lib`, every
+`*.so*` file and link in it, to `/usr/local/lib/poppler/`:
+
+```dockerfile
+COPY --from=ghcr.io/divbast/poppler:changedetection@sha256:<digest> --chmod=0755 /pdftohtml /usr/local/bin/pdftohtml
+COPY --from=ghcr.io/divbast/poppler:changedetection@sha256:<digest> /lib/ /usr/local/lib/poppler/
+COPY --from=ghcr.io/divbast/poppler:changedetection@sha256:<digest> /doc/poppler /usr/local/share/doc/poppler
+```
+
+`pdftohtml`'s `RUNPATH` is `$ORIGIN/../lib/poppler` and nothing else, so
+it finds the libraries at `/usr/local/lib/poppler/` without
+`LD_LIBRARY_PATH`, and only there: the two paths must keep that relation.
+It needs each library of `/lib` itself, so each is mapped from
+`/usr/local/lib/poppler/`, also `libbz2` and `libexpat`, which the Python
+3.15 runtime ships too, and FreeType's and Fontconfig's own needs are met
+by those copies. Nothing in the runtime's own directories changes.
+
 The digest is the tag's index, which covers both architectures. Before the
 image builds, the app's CI runs `divbast-verify-images`
 ([divbast/ci](https://github.com/divbast/ci), from v5.5.0), which checks
@@ -155,7 +175,11 @@ from, or that GLib's headers under `/include/` come from, by its
 `pkg:deb/dhi` purl and the SHA-256 of its `.deb`. The
 build reads what is linked in from the linker's map of `libvips.so.42`,
 so a library that is pinned but takes no part in the link is not
-listed. In `ffmpeg:servarr`, the `ffmpeg` component
+listed. `poppler:changedetection` holds one component for poppler, by
+its CPE and its purl, and the commit it was built from, and one for each
+DHI package that a shared library in `/lib` comes from, by its
+`pkg:deb/dhi` purl and the SHA-256 of its `.deb`. In `ffmpeg:servarr`,
+the `ffmpeg` component
   also names each patch applied to FFmpeg, under `pedigree.patches`, by
   its URL at the pinned commit, and gives each patch's SHA-256 as a
   property.
@@ -163,8 +187,9 @@ listed. In `ffmpeg:servarr`, the `ffmpeg` component
 Every ELF file in a carrier is position-independent, bound at load, has a
 read-only relocation table, and needs no library that the runtime of an
 image using it does not ship. The runtimes checked are Bazarr's Python
-3.13, the Python 3.15 of SABnzbd and Calibre, the ASP.NET Core runtime
-of Sonarr, Radarr and Lidarr, and the Node 22 runtime of Seerr. A
+3.13, the Python 3.15 of SABnzbd, Calibre and changedetection.io, the
+ASP.NET Core runtime of Sonarr, Radarr and Lidarr, and the Node 22
+runtime of Seerr. A
 library the carrier holds itself, as `libvips-cpp.so.42` needs
 `libvips.so.42`, needs no runtime to ship it. For `libvips:seerr` on
 arm64, `needs.txt` has a line for each ELF file in `/lib`, among them:
@@ -312,10 +337,35 @@ file, and these run for each tool:
   its format and its audio track. The build also fails when a licence
   notice it ships is missing.
 
+- **poppler**: `pdftohtml -v` must name the pinned release, and
+  `pdftohtml -stdout - -s out.pdf -i`, as changedetection.io runs it, must
+  turn a fixture PDF on stdin into HTML that holds the fixture's text,
+  `build/testdata/poppler/expected.txt`. pdftohtml runs for this from
+  `/usr/local/bin`, with the carrier's `/lib` at `/usr/local/lib/poppler/`,
+  through the Python 3.15 runtime's own loader, with that runtime's
+  libraries and nothing else, and the build fails when it maps a library
+  from anywhere else, or does not map, from `/usr/local/lib/poppler/`, a
+  library of `/lib` that the runtime does not ship. The build also fails
+  when `pdftohtml`'s `RUNPATH` is not `$ORIGIN/../lib/poppler` alone, or
+  it has an `RPATH`; when poppler's tag no longer names the pinned commit; when
+  CMake does not read one of the options the build sets, which a poppler
+  that renamed it would cause; when `pdftohtml` calls no stack protector
+  or `FORTIFY_SOURCE` check, or needs a poppler library; when the shared
+  libraries `pdftohtml` needs, followed through their own needs, are not
+  exactly those `/lib` ships and the runtime does not; and when
+  `README-XPDF`, `COPYING` or `COPYING3` no longer gives the licence the
+  SBOM records.
+
 `just check-variant <package>-<tag>` builds a variant and so runs these. For
 MediaInfo it then runs `mediainfo` and loads the library through `ctypes`
 again, in the Python 3.13 runtime with the carrier mounted at
-`/usr/local/mediainfo`, where Bazarr's `knowit` looks for them.
+`/usr/local/mediainfo`, where Bazarr's `knowit` looks for them. For
+poppler it then runs `pdftohtml -v` and converts the fixture again, in an
+image built `FROM` the Python 3.15 runtime that copies `/pdftohtml` to
+`/usr/local/bin/pdftohtml` and `/lib` to `/usr/local/lib/poppler/`, as an
+app does, with no `LD_LIBRARY_PATH`. There,
+the runtime's loader must map every library of `/lib` from
+`/usr/local/lib/poppler/`, through the `RUNPATH`.
 
 ## What a build leaves out
 
@@ -391,6 +441,23 @@ Each build includes what its app uses and leaves out the rest:
   libselinux because DHI's static archive of it is not
   position-independent code. Outside `/lib` it needs only zlib, libzstd
   and the C and C++ runtimes, from the runtime.
+- **poppler:changedetection** is `pdftohtml` alone, for the text of a
+  PDF. poppler is built as a static library and links into it, with every
+  optional part off but Brotli, which reads PDF streams compressed with
+  it: no Cairo, GLib, Qt, C++ bindings, NSS, GPGME, libcurl, lcms2, Boost
+  or HarfBuzz, and no image library, libjpeg, OpenJPEG, libtiff and libpng
+  among them. So `pdftohtml` writes no image: changedetection.io runs it
+  with `-i`, which leaves images out. Its fonts come from
+  Fontconfig. In a runtime with no `/etc/fonts`, as DHI's Python 3.15 has
+  none, pdftohtml still converts text in the standard PDF fonts, in fonts
+  embedded in the PDF, and in fonts the PDF names but does not embed: it
+  reads the text and the font names from the PDF and needs no font file,
+  and it prints no warning. A PDF with an embedded font and one with a
+  TrueType font it does not embed gave the same HTML there as a poppler
+  of the same release with a full font configuration. FreeType and Fontconfig link shared, from DHI's packages,
+  because DHI's static archives of libpng and expat, which they need, are
+  not position-independent code on amd64. Outside `/lib` it needs only
+  zlib and the C and C++ runtimes, from the runtime.
 - **mediainfo:latest** is built without libcurl, so it reads local files
   only and takes no URL, and without libmms and graphviz. Nothing is
   loaded at run time, and its build fails if either file imports `dlopen`.
@@ -407,7 +474,7 @@ and the stall check's slots come from that list.
   file otherwise:
   - the file's name is `<PACKAGE>-<TAG>.env`;
   - `PACKAGE` is one of `variant.Packages` in `internal/variant`
-    (`ffmpeg`, `libvips`, `mediainfo`, `unrar`), so a new package is a
+    (`ffmpeg`, `libvips`, `mediainfo`, `poppler`, `unrar`), so a new package is a
     change to that list;
   - `TAG` is lower-case letters, digits and hyphens, and does not end in
     `-amd64`, `-arm64` or `-staging`, which the publish job's own tags use;

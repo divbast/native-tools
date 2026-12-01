@@ -82,7 +82,7 @@
     },
     {
       "customType": "regex",
-      "description": "Every package the Containerfile's stages install with apt, each pinned name=version on a line of its own, to Docker Hardened Images' own build: the toolchain's, each tool stage's headers and build tools, the codec libraries ffmpeg-lidarr links in statically, and the image libraries libvips-seerr links into libvips statically. They come from DHI's own Debian repository, the one those stages' apt reads alone, since the toolchain deletes Debian's sources, and whose amd64 and arm64 indexes carry the same versions. Most end +dhiN; a package of DHI's own may not. DHI deletes a superseded build, so a pin left behind fails the build until this moves it.",
+      "description": "Every package the Containerfile's stages install with apt, each pinned name=version on a line of its own, to Docker Hardened Images' own build: the toolchain's, each tool stage's headers and build tools, the codec libraries ffmpeg-lidarr links in statically, the image libraries libvips-seerr links into libvips statically, and the FreeType, Fontconfig and Brotli poppler-changedetection builds against. They come from DHI's own Debian repository, the one those stages' apt reads alone, since the toolchain deletes Debian's sources, and whose amd64 and arm64 indexes carry the same versions. Most end +dhiN; a package of DHI's own may not. DHI deletes a superseded build, so a pin left behind fails the build until this moves it.",
       "managerFilePatterns": ["/^Containerfile$/"],
       "matchStrings": [" (?<depName>[a-z0-9][a-z0-9.+-]*)=(?<currentValue>[0-9][^\\s=;]*) \\\\"],
       "datasourceTemplate": "deb",
@@ -197,6 +197,17 @@
       "datasourceTemplate": "github-tags",
       "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
       "autoReplaceStringTemplate": "ARG LIBVIPS_VERSION={{{newValue}}}\nARG LIBVIPS_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG POPPLER_VERSION and the ARG POPPLER_COMMIT beneath it, captured together, from poppler's tags on freedesktop.org's GitLab: its digest is the commit the tag names, which the poppler-changedetection stage checks out and checks the tag still names. The versioning reads release tags alone, poppler-26.11.0, so poppler's older tag shapes, such as poppler_0_10_0, never match. Its tags are annotated, and the digest is the commit a tag peels to. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG POPPLER_VERSION=(?<currentValue>\\S+)\\nARG POPPLER_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "poppler/poppler",
+      "datasourceTemplate": "gitlab-tags",
+      "registryUrlTemplate": "https://gitlab.freedesktop.org",
+      "versioningTemplate": "regex:^poppler-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG POPPLER_VERSION={{{newValue}}}\nARG POPPLER_COMMIT={{{newDigest}}}"
     }
   ],
   "packageRules": [
@@ -238,9 +249,9 @@
       "automerge": true
     },
     {
-      "description": "CMake, which builds libheif and nothing a carrier holds, in a PR of its own, merging once every check passes: the cmake stage fails on a tag that no longer names its commit and on a cmake that reports another release, and libvips-deps' and libvips-seerr's builds run all their checks with it. It moves libvips-seerr's recipe alone.",
+      "description": "CMake, which builds libheif and poppler and nothing a carrier holds, in a PR of its own, merging once every check passes: the cmake stage fails on a tag that no longer names its commit and on a cmake that reports another release, and libvips-deps', libvips-seerr's and poppler-changedetection's builds run all their checks with it. It moves libvips-seerr's and poppler-changedetection's recipes.",
       "matchDepNames": ["Kitware/CMake"],
-      "labels": ["libvips"],
+      "labels": ["libvips", "poppler"],
       "commitMessagePrefix": "build:",
       "automerge": true
     },
@@ -257,6 +268,13 @@
       "matchDepNames": ["libvips/libvips", "libexif/libexif", "dloebl/cgif", "lovell/libimagequant", "strukturag/libheif", "google/highway", "util-linux/util-linux", "SELinuxProject/selinux"],
       "labels": ["libvips"],
       "commitMessagePrefix": "libvips:",
+      "automerge": true
+    },
+    {
+      "description": "poppler's releases, majors among them, each in a PR of its own, merging once every check passes: the poppler-changedetection stage fails on a tag that no longer names its commit, on CMake taking an option this release no longer has the name of, on a pdftohtml that does not call the stack protector's and a FORTIFY_SOURCE check, needs a poppler library, or has a RUNPATH other than $ORIGIN/../lib/poppler, on shared libraries that are not exactly those /lib ships, on a library a consumer's runtime does not ship, on a pdftohtml that maps a library from outside /usr/local/lib/poppler and the Python 3.15 runtime, on a pdftohtml -v that names another release, on HTML for the fixture PDF that does not hold its text, and on a notice that no longer gives the licence its SBOM records. It moves poppler-changedetection's recipe alone.",
+      "matchDepNames": ["poppler/poppler"],
+      "labels": ["poppler"],
+      "commitMessagePrefix": "poppler:",
       "automerge": true
     },
     {
