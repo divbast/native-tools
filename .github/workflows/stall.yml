@@ -22,7 +22,7 @@ permissions: {}
 # it.
 env:
   # renovate: datasource=github-releases depName=jdx/mise
-  MISE_VERSION: 2026.12.0
+  MISE_VERSION: 2026.12.1
 
 # One run at a time; a second has nothing to add to the first.
 concurrency:
