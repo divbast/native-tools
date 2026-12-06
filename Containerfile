@@ -174,8 +174,8 @@ ARG LIBVIPS_COMMIT=24ad4d042940e6bf99a68871ba886ca8847c9c82
 # one its tag peels to. Renovate moves the two in one PR, from poppler's
 # release tags, and its regex needs them adjacent and in this order. The
 # stage fetches the commit and checks the tag still names it.
-ARG POPPLER_VERSION=poppler-26.11.0
-ARG POPPLER_COMMIT=82301134e41c86b4d65f652020c0059081211f38
+ARG POPPLER_VERSION=poppler-26.12.0
+ARG POPPLER_COMMIT=68d8cab99a4445b8064c406fef16457b79f1e4ff
 
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_PYTHON315} AS runtime-python315
