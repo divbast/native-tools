@@ -59,7 +59,9 @@ build-variant VARIANT:
     # The recipe the records stage writes down, from the command build.yml
     # takes it from: the sha256 of what this variant's build reads.
     recipe=$(mise exec -- go run ./cmd/native-tools-manifest -recipe "${VARIANT}")
-    args=(--target "${target}" --build-arg "RECIPE_SHA256=${recipe}")
+    # ci's checkout is the named build context divbast-ci, from which the
+    # stages copy apt-locked, as build.yml passes it.
+    args=(--target "${target}" --build-arg "RECIPE_SHA256=${recipe}" --build-context divbast-ci=.ci)
     while IFS= read -r arg; do
         args+=(--build-arg "${arg}")
     done <<<"${out}"
@@ -201,10 +203,13 @@ _check-poppler-runtime VARIANT:
 # every pull request. BuildKit's own checks run in every build instead, as
 # the Containerfile's check directive makes each warning an error: they
 # read each base image's metadata from dhi.io, which answers nothing
-# without the login ci's lint job does not have.
+# without the login ci's lint job does not have. divbast-apt-lock -check
+# needs no network: it fails unless apt.lock.json is in its generator's
+# layout and was written for apt.toml as it is.
 lint:
-    {{ just_executable() }} ci-fresh actions-check workflow-audit actionlint shell-lint go-lint go-test reuse-lint
+    {{ just_executable() }} ci-fresh actions-check workflow-audit actionlint shell-lint go-lint go-test reuse-lint ci-tools
     hadolint Containerfile
+    '{{ ci_dir }}/bin/divbast-apt-lock' -check
 
 # The Go tests alone
 test:

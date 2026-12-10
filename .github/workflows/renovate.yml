@@ -44,7 +44,8 @@ jobs:
     with:
       automerge: ${{ vars.NATIVE_TOOLS_AUTOMERGE == 'enabled' }}
       # The Containerfile builds on Docker Hardened Images, whose tags and
-      # digests dhi.io shows only to a login.
+      # digests dhi.io shows only to a login, and divbast-apt-lock pulls
+      # the image it resolves apt.lock.json in with it.
       dhi-username: ${{ vars.DHI_USERNAME }}
     # The App's key lives in this repository's `renovate` environment, and a
     # called workflow sees an environment secret only when its caller passes

@@ -182,6 +182,7 @@ jobs:
             --build-arg "RECIPE_SHA256=${recipe}"
             --attest 'type=provenance,mode=max'
             --output 'type=oci,dest=/tmp/carrier/carrier.tar,rewrite-timestamp=true'
+            --build-context divbast-ci=.ci
             -f Containerfile
           )
           while IFS= read -r arg; do

@@ -232,10 +232,14 @@ A merge and the daily rebuild publish a variant only when what went into
 its carrier moved, as its records show, for either architecture. The
 recipe in `build-info.txt` is the sha256 of what the variant's build
 reads: its own file, the Containerfile stages its build goes through (the
-shared toolchain among them), the build arguments those stages read, and
-the files they copy in. So a change moves only the variants whose build
-reads it: a change to unrar's stage moves unrar's variants and no other,
-and a comment moves none.
+shared toolchain among them), the build arguments those stages read, the
+files they copy in, divbast/ci's `apt-locked`, which the toolchain copies
+in, and, for each of those stages that installs Debian packages, that
+stage's own entry in `apt.lock.json`. So a change moves only the variants
+whose build reads it: a change to unrar's stage moves unrar's variants
+and no other, a package of `ffmpeg-bazarr`'s stage moves `ffmpeg:bazarr`
+alone, a package of the toolchain's moves every variant, and a comment
+moves none.
 
 The four runtime images (`RUNTIME_PYTHON313`, `RUNTIME_PYTHON315`,
 `RUNTIME_ASPNETCORE`, `RUNTIME_NODE22`) are in no recipe. They only give `check-elf` the
@@ -501,7 +505,18 @@ and the stall check's slots come from that list.
   - `# escape=`;
   - an `ADD` of a remote URL without a `--checksum=` that opens with
     `sha256:`, `sha384:` or `sha512:` written out;
-  - a `Containerfile.dockerignore`.
+  - a `Containerfile.dockerignore`;
+  - a stage that runs `apt-locked` for another stage's packages, or
+    without its own `COPY apt.lock.json /tmp/`;
+  - a stage that copies `apt.lock.json` but has no stage of that name in
+    it.
+- A stage that installs Debian packages gets a stage of the same name in
+  `apt.toml`, its packages as `name=version`, and `parent` set to the
+  stage it builds FROM that installs packages, `toolchain` or
+  `libvips-deps`. It declares `ARG TARGETARCH`, copies `apt.lock.json` to
+  `/tmp/` and runs `apt-locked install <stage>`. Then
+  `go -C .ci run ./cmd/divbast-apt-lock -C ..`, with `DHI_USERNAME` and
+  `DHI_TOKEN` set, writes the lock again.
 - A variant of an existing package needs the file, and for FFmpeg its
   `.expect` with the `.expect.license` sidecar that REUSE needs. An FFmpeg
   variant also has three stages of its own, `ffmpeg-<tag>`,

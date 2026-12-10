@@ -58,9 +58,24 @@ this project's one record of LLM involvement.
   through `cmd/native-tools-buildargs`, so a local build and CI's cannot
   differ
 - **The pins live in the Containerfile, once.** The toolchain image, the
-  runtime images and every tool's source, by digest, commit or sha256,
-  and every apt package by version, from DHI's repository alone. A
-  variant's file never holds a pin
+  runtime images and every tool's source, by digest, commit or sha256.
+  Every apt package, from DHI's repository alone, is a root of
+  `apt.toml`'s stage of the same name as the Containerfile stage that
+  installs it, by version; the toolchain's image is every stage's
+  `image` there, and a stage built on another that installs packages
+  names it as `parent`. divbast/ci's `divbast-apt-lock` resolves them,
+  for amd64 and arm64, into `apt.lock.json`, every dependency at its
+  exact build with its `.deb`'s sha256, and each stage installs exactly
+  its list with ci's `apt-locked`, which the toolchain copies from the
+  named build context `divbast-ci`, ci's checkout, that `just
+  build-variant` and `build.yml` pass. An exact-version sibling the
+  -dev image already has an older build of is a root beside its -dev
+  package (libssl3t64 beside libssl-dev), or apt refuses the -dev
+  package. `just lint` runs `divbast-apt-lock -check`. Renovate moves the
+  roots, the images and the index date in `apt.toml`, and regenerates
+  the lock in the same PR through `go run ./cmd/divbast-ci-checkout`, a
+  byte-for-byte copy of ci's that `go-lint` checks. A variant's file
+  never holds a pin
 - **Every stage is a Docker Hardened Image, pinned `name:tag@sha256:digest`,**
   and `build.yml` verifies each one's signature with divbast/ci's
   `divbast-verify-images` before it builds. dhi.io answers nothing without
@@ -109,17 +124,24 @@ this project's one record of LLM involvement.
   written, without comment and blank lines; the global ARGs those stages
   build FROM or declare; every file they copy from the build context,
   `build/check-elf.sh` and `build/records.sh` among them; the parser
-  directives (`# check=`, `# syntax=`); and `.dockerignore`. What it could
+  directives (`# check=`, `# syntax=`); `.dockerignore`; each file
+  copied from the named build context `divbast-ci`, read from `.ci`
+  (ci's `apt-locked`); and, for each stage of the chain that copies
+  `apt.lock.json`, that stage's own entry of the lock, as written, and
+  none of the rest. What it could
   not see it refuses: a `RUN --mount` bind of the build context (COPY the
   file into a stage instead, which the recipe hashes), a stage named by its
   index or through an ARG, a `**` source, an `ARG` of more than one name,
   `# escape=`, a heredoc never ended, an `ADD` of a remote URL whose
   `--checksum=` does not open with `sha256:`, `sha384:` or `sha512:` written
   out (an ARG alone could be empty, and BuildKit then checks nothing; its line and the ARGs it names are hashed, so moving the
-  checksum or the version moves the recipe), and a
+  checksum or the version moves the recipe), a
   `Containerfile.dockerignore`, which BuildKit reads in place of the
-  `.dockerignore` hashed here. So an edit to
-  unrar's stage republishes unrar's variants and no other, a comment
+  `.dockerignore` hashed here, a stage that runs `apt-locked` for another
+  stage or without its own `COPY apt.lock.json`, and a stage that copies
+  the lock with no entry of its name in it. So an edit to
+  unrar's stage republishes unrar's variants and no other, a package of
+  one stage of `apt.toml` the variants built on that stage, a comment
   republishes nothing, and the toolchain's digest is in every recipe. The
   runtime trees are in none: a `runtime-*` stage only feeds `check-elf`,
   never a binary, so a runtime bump reruns `check-elf` on its pull request
@@ -233,6 +255,9 @@ be English: short sentences, exact names, no generalisations.
 - `just ci` runs every gate. Run it before committing; `just lint` is
   enough for a commit that changes only documentation. The gates that call
   GitHub take a fine-grained token in `GITHUB_TOKEN`
+- `go -C .ci run ./cmd/divbast-apt-lock -C ..`, with `DHI_USERNAME` and
+  `DHI_TOKEN` set and Docker running, writes `apt.lock.json` from
+  `apt.toml`
 - `go run ./cmd/native-tools-manifest -recipe <variant>` prints a variant's
   recipe, which `just build-variant` and `build.yml` pass as
   `RECIPE_SHA256`

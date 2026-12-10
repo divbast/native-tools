@@ -184,23 +184,25 @@ FROM ${RUNTIME_NODE22} AS runtime-node22
 
 # The tools every build stage below uses, from DHI's own repository alone:
 # Debian's sources are deleted first, so apt takes nothing DHI does not
-# build, and fails on anything it lacks rather than falling back. Each
-# package is pinned to DHI's build, one name=version a line, ending in a
-# backslash, the one shape renovate.json's deb manager reads, from DHI's
-# repository: it moves every pin in this file in one PR. DHI deletes a
-# superseded build, so a pin can fail the build until that PR moves it. A
-# tool's stage installs what it alone needs the same way.
+# build, and fails on anything it lacks rather than falling back. The
+# packages are apt.toml's toolchain stage, installed by divbast/ci's
+# apt-locked, from the named build context divbast-ci, at exactly the
+# builds apt.lock.json locks for the architecture, every dependency
+# included, and nothing more: divbast-apt-lock resolves the lock, and
+# Renovate moves apt.toml and regenerates the lock in the same PR. A
+# tool's stage installs what it alone needs the same way, from its own
+# stage of apt.toml: it copies apt.lock.json in itself, and its recipe
+# holds its own stage's entry of the lock alone. apt-locked leaves apt's
+# lists for the stage to read, as the SBOM steps below do, and delete.
 FROM ${TOOLCHAIN_IMAGE} AS toolchain
+ARG TARGETARCH
+# divbast-ci is the named build context ci's builds pass, which hadolint cannot know
+# hadolint ignore=DL3022
+COPY --from=divbast-ci share/apt-lock/apt-locked /usr/local/bin/
+COPY apt.lock.json /tmp/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN rm /etc/apt/sources.list.d/debian.sources \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends \
-        binutils=2.44-3+deb13u0+dhi10 \
-        g++=4:14.2.0-1+deb13u0+dhi0 \
-        gcc=4:14.2.0-1+deb13u0+dhi0 \
-        git=1:2.47.3-0+deb13u1+dhi4 \
-        make=4.4.1-2+deb13u0+dhi1 \
-        pkgconf=1.8.1-4+deb13u0+dhi1 \
+    && apt-locked install toolchain \
     && rm -rf /var/lib/apt/lists/*
 
 # The check each ELF file a carrier holds must pass, with the runtime trees
@@ -318,11 +320,9 @@ FROM ffmpeg-source AS ffmpeg-bazarr
 ARG FFMPEG_VERSION
 ARG FFMPEG_COMMIT
 ARG TARGETARCH
+COPY apt.lock.json /tmp/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libssl-dev=3.5.10-1~deb13u1+dhi0 \
-        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+RUN apt-locked install ffmpeg-bazarr \
     && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0755 build/build-ffmpeg.sh /usr/local/bin/build-ffmpeg
 # The variant's lists, declared here, after the fetch and the libraries,
@@ -410,17 +410,11 @@ FROM ffmpeg-source AS ffmpeg-lidarr
 ARG FFMPEG_VERSION
 ARG FFMPEG_COMMIT
 ARG TARGETARCH
+COPY apt.lock.json /tmp/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 # One command a line, not joined by &&: bash ignores -e in a loop that is
 # part of an && list, and a failed check in one would pass unseen.
-RUN apt-get update; \
-    apt-get install -y --no-install-recommends \
-        libmp3lame-dev=3.100-6+deb13u0+dhi0 \
-        libogg-dev=1.3.5-3+deb13u0+dhi0 \
-        libopus-dev=1.5.2-2+deb13u0+dhi0 \
-        libvorbis-dev=1.3.7-3+deb13u0+dhi0 \
-        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
-        ; \
+RUN apt-locked install ffmpeg-lidarr; \
     for package in libmp3lame-dev libogg-dev libopus-dev libvorbis-dev; do \
         dpkg-query -W -f '${Version} ${source:Package}\n' "${package}" >/tmp/package; \
         read -r version source </tmp/package; \
@@ -705,10 +699,9 @@ ARG DAV1D_VERSION
 ARG DAV1D_COMMIT
 ARG OPENUR_COMMIT
 ARG TARGETARCH
+COPY apt.lock.json /tmp/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+RUN apt-locked install ffmpeg-servarr \
     && rm -rf /var/lib/apt/lists/*
 # Each patch must apply whole, with no fuzz: every context line must
 # match, though git apply accepts a hunk at an offset. It refuses anything
@@ -855,13 +848,10 @@ ARG MEDIAINFOLIB_VERSION
 ARG MEDIAINFOLIB_COMMIT
 ARG MEDIAINFO_VERSION
 ARG MEDIAINFO_COMMIT
+ARG TARGETARCH
+COPY apt.lock.json /tmp/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        autoconf=2.72-3.1+deb13u0+dhi1 \
-        automake=1:1.17-4+deb13u0+dhi0 \
-        libtool=2.5.4-4+deb13u0+dhi1 \
-        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
+RUN apt-locked install mediainfo \
     && rm -rf /var/lib/apt/lists/*
 # Each fetched by fetch-commit: by commit, which git checks against its
 # hash, and its tag asked for separately, peeled, so a tag moved upstream
@@ -1143,15 +1133,10 @@ ARG SELINUX_VERSION
 ARG SELINUX_COMMIT
 ARG DAV1D_VERSION
 ARG DAV1D_COMMIT
+ARG TARGETARCH
+COPY apt.lock.json /tmp/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        autoconf=2.72-3.1+deb13u0+dhi1 \
-        automake=1:1.17-4+deb13u0+dhi0 \
-        autopoint=0.23.1-2+deb13u0+dhi2 \
-        libpcre2-dev=10.46-1~deb13u3+dhi0 \
-        libsepol-dev=3.8.1-1+deb13u0+dhi1 \
-        libtool=2.5.4-4+deb13u0+dhi1 \
+RUN apt-locked install libvips-deps \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=meson /opt/meson /opt/meson
 COPY --from=ninja /opt/ninja/ninja /usr/local/bin/ninja
@@ -1363,44 +1348,11 @@ FROM libvips-deps AS libvips-seerr
 ARG LIBVIPS_VERSION
 ARG LIBVIPS_COMMIT
 ARG TARGETARCH
+COPY apt.lock.json /tmp/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 # One command a line, not joined by &&: bash ignores -e in a loop that is
 # part of an && list, and a failed check in one would pass unseen.
-RUN apt-get update; \
-    apt-get install -y --no-install-recommends \
-        libdeflate-dev=1.23-2+deb13u0+dhi0 \
-        libdeflate0=1.23-2+deb13u0+dhi0 \
-        libexpat1-dev=2.9.0-1~deb13u1+dhi5 \
-        libexpat1=2.9.0-1~deb13u1+dhi5 \
-        libffi-dev=3.4.8-2+deb13u0+dhi2 \
-        libgio-2.0-dev=2.84.4-3~deb13u5+dhi2 \
-        libglib2.0-dev=2.84.4-3~deb13u5+dhi2 \
-        libjbig-dev=2.1-6.1+deb13u0+dhi1 \
-        libjbig0=2.1-6.1+deb13u0+dhi1 \
-        libjpeg62-turbo-dev=1:2.1.5-4+deb13u0+dhi0 \
-        libjpeg62-turbo=1:2.1.5-4+deb13u0+dhi0 \
-        liblcms2-dev=2.16-2+deb13u2+dhi2 \
-        liblerc-dev=4.0.0+ds-5+deb13u0+dhi1 \
-        liblerc4=4.0.0+ds-5+deb13u0+dhi1 \
-        liblzma-dev=5.8.1-1+deb13u2+dhi0 \
-        liblzma5=5.8.1-1+deb13u2+dhi0 \
-        libpcre2-dev=10.46-1~deb13u3+dhi0 \
-        libpng-dev=1.6.48-1+deb13u6+dhi0 \
-        libpng16-16t64=1.6.48-1+deb13u6+dhi0 \
-        libselinux1-dev=3.8.1-1+deb13u0+dhi2 \
-        libsepol-dev=3.8.1-1+deb13u0+dhi1 \
-        libsharpyuv-dev=1.5.0-0.1+deb13u0+dhi0 \
-        libsharpyuv0=1.5.0-0.1+deb13u0+dhi0 \
-        libsysprof-capture-4-dev=48.0-2+deb13u0+dhi0 \
-        libtiff-dev=4.7.0-3+deb13u3+dhi3 \
-        libtiff6=4.7.0-3+deb13u3+dhi3 \
-        libwebp-dev=1.5.0-0.1+deb13u0+dhi0 \
-        libwebp7=1.5.0-0.1+deb13u0+dhi0 \
-        libwebpdemux2=1.5.0-0.1+deb13u0+dhi0 \
-        libwebpmux3=1.5.0-0.1+deb13u0+dhi0 \
-        libzstd-dev=1.5.7+dfsg-1+deb13u1+dhi0 \
-        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
-        ; \
+RUN apt-locked install libvips-seerr; \
     for package in libdeflate-dev libexpat1-dev libffi-dev libgio-2.0-dev libglib2.0-dev libjbig-dev \
         libjpeg62-turbo-dev liblcms2-dev liblerc-dev liblzma-dev libpcre2-dev libpng-dev libselinux1-dev \
         libsepol-dev libsharpyuv-dev libsysprof-capture-4-dev libtiff-dev libwebp-dev libzstd-dev \
@@ -2031,29 +1983,11 @@ FROM toolchain AS poppler-changedetection
 ARG POPPLER_VERSION
 ARG POPPLER_COMMIT
 ARG TARGETARCH
+COPY apt.lock.json /tmp/
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 # One command a line, not joined by &&: bash ignores -e in a loop that is
 # part of an && list, and a failed check in one would pass unseen.
-RUN apt-get update; \
-    apt-get install -y --no-install-recommends \
-        fontconfig-config=2.15.0-2.3+deb13u0+dhi0 \
-        fonts-dejavu-core=2.37-8+deb13u0+dhi0 \
-        fonts-dejavu-mono=2.37-8+deb13u0+dhi0 \
-        libbrotli-dev=1.1.0-2+deb13u1+dhi2 \
-        libbrotli1=1.1.0-2+deb13u1+dhi2 \
-        libbz2-1.0=1.0.8-6+deb13u0+dhi2 \
-        libbz2-dev=1.0.8-6+deb13u0+dhi2 \
-        libexpat1-dev=2.9.0-1~deb13u1+dhi5 \
-        libexpat1=2.9.0-1~deb13u1+dhi5 \
-        libfontconfig-dev=2.15.0-2.3+deb13u0+dhi0 \
-        libfontconfig1=2.15.0-2.3+deb13u0+dhi0 \
-        libfreetype-dev=2.13.3+dfsg-1+deb13u2+dhi0 \
-        libfreetype6=2.13.3+dfsg-1+deb13u2+dhi0 \
-        libpng-dev=1.6.48-1+deb13u6+dhi0 \
-        libpng16-16t64=1.6.48-1+deb13u6+dhi0 \
-        uuid-dev=2.41.5-0+deb13u1+dhi3 \
-        zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
-        ; \
+RUN apt-locked install poppler-changedetection; \
     for package in libbrotli1 libbz2-1.0 libexpat1 libfontconfig1 libfreetype6 libpng16-16t64; do \
         dpkg-query -W -f '${Version} ${source:Package}\n' "${package}" >/tmp/package; \
         read -r version source </tmp/package; \
