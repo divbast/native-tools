@@ -22,7 +22,20 @@
 //     its instructions are written, heredoc bodies included, with comment
 //     and blank lines left out, as BuildKit leaves them out;
 //   - each file a stage of the chain copies from the build context, by
-//     path and sha256, directories walked in order.
+//     path and sha256, directories walked in order, and each it copies
+//     from the named build context divbast-ci, ci's checkout, which every
+//     build passes as .ci, read from .ci;
+//   - for each stage of the chain that copies apt.lock.json, that stage's
+//     own object of the lock's stages, by name and sha256, as written,
+//     and none of the rest of the file.
+//
+// A stage installs or downloads its locked Debian packages with ci's
+// apt-locked, which reads its own stage's object of apt.lock.json alone.
+// So a stage's lock entry moves only the variants whose chain installs
+// it: a toolchain package moves every recipe, and an ffmpeg variant's
+// library only that variant's. A stage that runs apt-locked must copy
+// apt.lock.json itself and name itself, or it would read what its recipe
+// does not hold, and is refused.
 //
 // The runtime trees are left out. A stage named runtime-* is a consumer's
 // runtime, which only the check-elf stage reads, to check binaries
@@ -43,6 +56,7 @@ package recipe
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -61,6 +75,20 @@ const checkStage = "check-elf"
 
 // runtimePrefix names a consumer's runtime stage.
 const runtimePrefix = "runtime-"
+
+// ciContext is the named build context every build passes, ci's checkout,
+// and ciDir where it is, in the build context's directory.
+const (
+	ciContext = "divbast-ci"
+	ciDir     = ".ci"
+)
+
+// lockFile is the apt lock a stage copies, of which it reads its own
+// stage's object alone, and aptLocked the command that reads it.
+const (
+	lockFile  = "apt.lock.json"
+	aptLocked = "apt-locked"
+)
 
 // instruction is one Containerfile instruction as BuildKit reads it.
 type instruction struct {
@@ -267,11 +295,53 @@ func stageRef(s stage, how, ref string) (string, error) {
 }
 
 // reads returns the names a stage reads: other stages, by FROM, COPY
-// --from and RUN --mount from=, and the context files it copies. globals
-// are the global ARGs' defaults, by name, through which FROM can name a
-// stage. It refuses a bind mount of the build context, whose files the
-// recipe would not see.
-func reads(s stage, globals map[string]string) (stages, files []string, err error) {
+// --from and RUN --mount from=, the context files it copies, those it
+// copies from divbast-ci as paths under .ci, and whether it copies
+// apt.lock.json. globals are the global ARGs' defaults, by name, through
+// which FROM can name a stage. It refuses a bind mount of the build
+// context, whose files the recipe would not see, and an apt-locked run
+// that reads a lock entry other than the stage's own, or a lock the stage
+// did not copy.
+func reads(s stage, globals map[string]string) (stages, files []string, lock bool, err error) {
+	stages, files, lock, err = walk(s, globals)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if err := lockedRuns(s, lock); err != nil {
+		return nil, nil, false, err
+	}
+	return stages, files, lock, nil
+}
+
+// lockedRuns refuses a RUN of apt-locked in s that names another stage
+// than s, or that runs while s has not copied apt.lock.json itself.
+func lockedRuns(s stage, lock bool) error {
+	for _, in := range s.instructions {
+		if in.cmd != "RUN" {
+			continue
+		}
+		for i, word := range in.words {
+			if word != aptLocked && !strings.HasSuffix(word, "/"+aptLocked) {
+				continue
+			}
+			if i+2 >= len(in.words) || (in.words[i+1] != "install" && in.words[i+1] != "download") {
+				return fmt.Errorf("stage %s: %s is run other than as %s install|download <stage>, which the recipe cannot follow", s.name, aptLocked, aptLocked)
+			}
+			// The stage's name, as a shell word that may end a command
+			if name := strings.TrimRight(in.words[i+2], ";"); name != s.name {
+				return fmt.Errorf("stage %s: %s %s %s reads another stage's packages from %s, which this stage's recipe does not hold; give the packages a stage of %s's own in apt.toml", s.name, aptLocked, in.words[i+1], name, lockFile, s.name)
+			}
+			if !lock {
+				return fmt.Errorf("stage %s: runs %s without copying %s itself, so it reads a lock its recipe does not hold; COPY %s /tmp/ in the stage", s.name, aptLocked, lockFile, lockFile)
+			}
+		}
+	}
+	return nil
+}
+
+// walk returns what reads returns, without the apt-locked checks.
+func walk(s stage, globals map[string]string) (stages, files []string, lock bool, err error) {
+	fail := func(err error) ([]string, []string, bool, error) { return nil, nil, false, err }
 	for i, in := range s.instructions {
 		f, rest := flags(in)
 		switch in.cmd {
@@ -286,33 +356,44 @@ func reads(s stage, globals map[string]string) (stages, files []string, err erro
 				return "$" + name
 			})
 			if digits.MatchString(base) || strings.Contains(base, "$") {
-				return nil, nil, fmt.Errorf("stage %s: FROM %s names a stage by its index or through an ARG with no default, which the recipe cannot follow", s.name, rest[0])
+				return fail(fmt.Errorf("stage %s: FROM %s names a stage by its index or through an ARG with no default, which the recipe cannot follow", s.name, rest[0]))
 			}
 			stages = append(stages, strings.ToLower(base))
 		case "COPY", "ADD":
 			if len(rest) > 0 && strings.HasPrefix(rest[0], "[") {
-				return nil, nil, fmt.Errorf("stage %s: %q is the JSON form, which this does not read", s.name, strings.Join(in.words, " "))
+				return fail(fmt.Errorf("stage %s: %q is the JSON form, which this does not read", s.name, strings.Join(in.words, " ")))
 			}
 			if from := f["from"]; len(from) > 0 {
+				if from[len(from)-1] == ciContext {
+					copied, err := fromCI(s, in, rest)
+					if err != nil {
+						return fail(err)
+					}
+					files = append(files, copied...)
+					continue
+				}
 				ref, err := stageRef(s, "--from", from[len(from)-1])
 				if err != nil {
-					return nil, nil, err
+					return fail(err)
 				}
 				stages = append(stages, ref)
 				continue
 			}
 			if len(rest) < 2 {
-				return nil, nil, fmt.Errorf("stage %s: %q names no source and destination", s.name, strings.Join(in.words, " "))
+				return fail(fmt.Errorf("stage %s: %q names no source and destination", s.name, strings.Join(in.words, " ")))
 			}
 			for _, src := range rest[:len(rest)-1] {
 				switch {
 				case strings.HasPrefix(src, "<<"):
+				case path.Clean(strings.TrimPrefix(src, "./")) == lockFile:
+					// Its own stage's object alone, which Text hashes
+					lock = true
 				case strings.Contains(src, "://"):
 					// A remote file is read from outside the repository, so only
 					// a checksum holds it to what the line, hashed as written,
 					// names.
 					if in.cmd != "ADD" || !slices.ContainsFunc(f["checksum"], checksum.MatchString) {
-						return nil, nil, fmt.Errorf("stage %s: %q fetches %s with no --checksum=sha256:<hex> (or sha384, sha512) written out, so the recipe could not tell a changed file from the same one; add the checksum", s.name, strings.Join(in.words, " "), src)
+						return fail(fmt.Errorf("stage %s: %q fetches %s with no --checksum=sha256:<hex> (or sha384, sha512) written out, so the recipe could not tell a changed file from the same one; add the checksum", s.name, strings.Join(in.words, " "), src))
 					}
 				default:
 					files = append(files, src)
@@ -335,16 +416,34 @@ func reads(s stage, globals map[string]string) (stages, files []string, err erro
 				case from != "":
 					ref, err := stageRef(s, "--mount from", from)
 					if err != nil {
-						return nil, nil, err
+						return fail(err)
 					}
 					stages = append(stages, ref)
 				case kind == "bind":
-					return nil, nil, fmt.Errorf("stage %s: RUN --mount=%s binds the build context, whose files the recipe cannot see; COPY what the step needs into a stage instead, which the recipe hashes", s.name, mount)
+					return fail(fmt.Errorf("stage %s: RUN --mount=%s binds the build context, whose files the recipe cannot see; COPY what the step needs into a stage instead, which the recipe hashes", s.name, mount))
 				}
 			}
 		}
 	}
-	return stages, files, nil
+	return stages, files, lock, nil
+}
+
+// fromCI returns the sources a COPY --from=divbast-ci names, as paths
+// under .ci, where the build reads them from, and refuses one outside
+// ci's checkout.
+func fromCI(s stage, in instruction, rest []string) ([]string, error) {
+	if len(rest) < 2 {
+		return nil, fmt.Errorf("stage %s: %q names no source and destination", s.name, strings.Join(in.words, " "))
+	}
+	var files []string
+	for _, src := range rest[:len(rest)-1] {
+		clean := path.Clean(strings.TrimPrefix(src, "/"))
+		if clean == ".." || strings.HasPrefix(clean, "../") {
+			return nil, fmt.Errorf("stage %s: the source %s is outside the build context %s", s.name, src, ciContext)
+		}
+		files = append(files, path.Join(ciDir, clean))
+	}
+	return files, nil
 }
 
 // Of returns the recipe of the variant whose file is env and whose target
@@ -381,6 +480,7 @@ func Text(dir string, containerfile []byte, target string, env []byte) (string, 
 
 	// The chain: every stage target reaches, back to its bases.
 	chain := map[int]bool{}
+	locks := map[int]bool{}
 	var files []string
 	queue := []string{strings.ToLower(target)}
 	if _, ok := index[queue[0]]; !ok {
@@ -396,11 +496,14 @@ func Text(dir string, containerfile []byte, target string, env []byte) (string, 
 			continue
 		}
 		chain[i] = true
-		deps, copied, err := reads(stages[i], defaults)
+		deps, copied, lock, err := reads(stages[i], defaults)
 		if err != nil {
 			return "", err
 		}
 		files = append(files, copied...)
+		if lock {
+			locks[i] = true
+		}
 		for _, dep := range deps {
 			if strings.HasPrefix(dep, runtimePrefix) {
 				if name != checkStage {
@@ -491,7 +594,42 @@ func Text(dir string, containerfile []byte, target string, env []byte) (string, 
 			return "", err
 		}
 	}
+	if err := hashLock(&b, dir, stages, locks); err != nil {
+		return "", err
+	}
 	return b.String(), nil
+}
+
+// hashLock writes, for each stage of stages that locks says copies
+// apt.lock.json, in the Containerfile's order, the sha256 of that stage's
+// own object of the lock's stages, as written: the one part of the file
+// apt-locked reads for it.
+func hashLock(b *strings.Builder, dir string, stages []stage, locks map[int]bool) error {
+	if len(locks) == 0 {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, lockFile)) //nolint:gosec // G304: the build context's apt.lock.json
+	if err != nil {
+		return err
+	}
+	var lock struct {
+		Stages map[string]json.RawMessage `json:"stages"`
+	}
+	if err := json.Unmarshal(data, &lock); err != nil {
+		return fmt.Errorf("%s: %w", lockFile, err)
+	}
+	for i, s := range stages {
+		if !locks[i] {
+			continue
+		}
+		entry, ok := lock.Stages[s.name]
+		if !ok {
+			return fmt.Errorf("stage %s copies %s, which locks no stage %s: add the stage to apt.toml and regenerate the lock, or copy the lock only where apt-locked runs", s.name, lockFile, s.name)
+		}
+		sum := sha256.Sum256(entry)
+		fmt.Fprintf(b, "lock %s %s\n", strconv.Quote(s.name), hex.EncodeToString(sum[:]))
+	}
+	return nil
 }
 
 // argName returns a global ARG's NAME or NAME=default.

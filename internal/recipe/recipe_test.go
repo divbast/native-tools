@@ -15,9 +15,11 @@ import (
 )
 
 // containerfile is shaped as the repository's is once its tools land:
-// the runtime trees, read only by check-elf; the shared toolchain; unrar,
-// built from a tarball; and ffmpeg, whose source comes from a stage of
-// its own through RUN --mount, and whose SBOM step is a heredoc.
+// the runtime trees, read only by check-elf; the shared toolchain, which
+// installs its packages with ci's apt-locked from the named build context
+// divbast-ci and apt.lock.json; unrar, built from a tarball; and ffmpeg,
+// whose source comes from a stage of its own through RUN --mount, which
+// installs its own locked packages, and whose SBOM step is a heredoc.
 const containerfile = `# check=error=true
 # The header comment.
 ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:aaaa
@@ -31,6 +33,11 @@ FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_ASPNETCORE} AS runtime-aspnetcore
 
 FROM ${TOOLCHAIN_IMAGE} AS toolchain
+ARG TARGETARCH
+COPY --from=divbast-ci share/apt-lock/apt-locked /usr/local/bin/
+COPY apt.lock.json /tmp/
+RUN apt-locked install toolchain \
+    && rm -rf /var/lib/apt/lists/*
 RUN apt-get install -y gcc=1
 
 # The check.
@@ -67,6 +74,10 @@ RUN git fetch origin ${FFMPEG_COMMIT}
 RUN echo "<<WORD is quoted, so no heredoc" >/tmp/word
 
 FROM toolchain AS ffmpeg
+ARG TARGETARCH
+COPY apt.lock.json /tmp/
+RUN apt-locked install ffmpeg; \
+    rm -rf /var/lib/apt/lists/*
 RUN --mount=type=bind,from=ffmpeg-src,source=/src,target=/src make -C /src
 COPY --from=check-elf / /
 RUN python3 - >/records/sbom.cdx.json <<'PY'
@@ -98,11 +109,32 @@ type fixture struct {
 	files         map[string]string
 }
 
+// lock is an apt.lock.json in the generator's layout, with a stage for
+// the toolchain, one for ffmpeg, and one for mediainfo, which no stage of
+// the fixture installs, each locking the package given.
+func lock(toolchain, ffmpeg, mediainfo string) string {
+	entry := func(name, pkg string) string {
+		return `    "` + name + `": {
+      "amd64": [
+        {"package": "` + pkg + `", "sha256": "` + strings.Repeat("a", 64) + `"}
+      ],
+      "arm64": [
+        {"package": "` + pkg + `", "sha256": "` + strings.Repeat("b", 64) + `"}
+      ],
+      "inputs": "sha256:` + strings.Repeat("c", 64) + `"
+    }`
+	}
+	return "{\n  \"generator\": \"divbast-apt-lock\",\n  \"stages\": {\n" +
+		entry("ffmpeg", ffmpeg) + ",\n" + entry("mediainfo", mediainfo) + ",\n" + entry("toolchain", toolchain) + "\n  }\n}\n"
+}
+
 func base() fixture {
 	f := fixture{containerfile: containerfile, files: map[string]string{
-		".dockerignore":      ".ci/\ndist/\n",
-		"build/check-elf.sh": "#!/usr/bin/env bash\necho check\n",
-		"build/records.sh":   "#!/usr/bin/env bash\necho records\n",
+		".dockerignore":                 ".ci/\ndist/\n",
+		"build/check-elf.sh":            "#!/usr/bin/env bash\necho check\n",
+		"build/records.sh":              "#!/usr/bin/env bash\necho records\n",
+		".ci/share/apt-lock/apt-locked": "#!/bin/sh\necho locked\n",
+		"apt.lock.json":                 lock("gcc=1", "zlib1g-dev=1", "autoconf=1"),
 	}}
 	for name, v := range variants {
 		f.files["variants/"+name+".env"] = v[1]
@@ -214,6 +246,17 @@ func TestOfMovesExactlyTheVariantsThatReadAnEdit(t *testing.T) {
 		{"a stage's comment", in("# unrar's stage.", "# The stage that builds unrar."), nil},
 		{"a comment inside a continuation", in("# a comment inside a continuation", "# another comment"), nil},
 		{"a blank line", in("FROM scratch AS unrar-carrier\n", "\nFROM scratch AS unrar-carrier\n\n"), nil},
+		// ci's apt-locked, from the named build context divbast-ci, is read
+		// from .ci; each stage that copies apt.lock.json reads its own
+		// stage's object of it alone, so a lock entry moves the variants
+		// whose chain installs it, and no other.
+		{"apt-locked, from divbast-ci", file(".ci/share/apt-lock/apt-locked", "#!/bin/sh\necho changed\n"), every},
+		{"the toolchain's locked packages", file("apt.lock.json", lock("gcc=2", "zlib1g-dev=1", "autoconf=1")), every},
+		{"ffmpeg's locked packages", file("apt.lock.json", lock("gcc=1", "zlib1g-dev=2", "autoconf=1")), []string{"ffmpeg-bazarr"}},
+		{"a locked stage no chain installs", file("apt.lock.json", lock("gcc=1", "zlib1g-dev=1", "autoconf=2")), nil},
+		// apt-locked reads its stage's lines with sed, so the object is
+		// hashed as written, its layout included.
+		{"the layout of the lock's stages", file("apt.lock.json", strings.ReplaceAll(lock("gcc=1", "zlib1g-dev=1", "autoconf=1"), "  ", " ")), every},
 	}
 	before := recipes(t, base())
 	for _, tt := range tests {
@@ -274,6 +317,16 @@ func TestOfRefuses(t *testing.T) {
 		{"a-lower-case-remote-add-without-a-checksum", strings.Replace(containerfile, "ADD --checksum=sha256:${UNRAR_SHA256} https", "add https", 1), "unrar-carrier", "--checksum"},
 		{"a-remote-add-with-only-another-flag", strings.Replace(containerfile, "ADD --checksum=sha256:${UNRAR_SHA256} https", "ADD --chmod=0644 https", 1), "unrar-carrier", "--checksum"},
 		{"a-tool-on-a-runtime", strings.Replace(containerfile, "FROM toolchain AS unrar\n", "FROM runtime-python313 AS unrar\n", 1), "unrar-carrier", "runtime-python313"},
+		// A stage reads only its own object of the lock, so one that
+		// installs another stage's packages, or installs from a lock it did
+		// not copy itself, would read what its recipe misses.
+		{"apt-locked-for-another-stage", strings.Replace(containerfile, "RUN apt-locked install ffmpeg", "RUN apt-locked install mediainfo", 1), "ffmpeg-carrier", "mediainfo"},
+		{"apt-locked-download-for-another-stage", strings.Replace(containerfile, "RUN apt-locked install ffmpeg", "RUN apt-locked download mediainfo /tmp/debs", 1), "ffmpeg-carrier", "mediainfo"},
+		{"apt-locked-naming-no-stage", strings.Replace(containerfile, "RUN apt-locked install ffmpeg;", "RUN apt-locked ffmpeg;", 1), "ffmpeg-carrier", "install|download"},
+		{"apt-locked-without-its-own-lock", strings.Replace(containerfile, "FROM toolchain AS ffmpeg\nARG TARGETARCH\nCOPY apt.lock.json /tmp/\n", "FROM toolchain AS ffmpeg\nARG TARGETARCH\n", 1), "ffmpeg-carrier", "apt.lock.json"},
+		{"a-lock-copied-with-no-stage-of-its-own", strings.Replace(containerfile, "FROM toolchain AS ffmpeg-src\n", "FROM toolchain AS ffmpeg-src\nCOPY apt.lock.json /tmp/\n", 1), "ffmpeg-carrier", "ffmpeg-src"},
+		{"a-divbast-ci-source-outside", strings.Replace(containerfile, "COPY --from=divbast-ci share/apt-lock/apt-locked", "COPY --from=divbast-ci ../apt-locked", 1), "unrar-carrier", "../apt-locked"},
+		{"a-divbast-ci-source-missing", strings.Replace(containerfile, "COPY --from=divbast-ci share/apt-lock/apt-locked", "COPY --from=divbast-ci share/apt-lock/absent", 1), "unrar-carrier", "share/apt-lock/absent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
