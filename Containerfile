@@ -321,7 +321,7 @@ ARG TARGETARCH
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        libssl-dev=3.5.9-1~deb13u1+dhi3 \
+        libssl-dev=3.5.10-1~deb13u1+dhi0 \
         zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0 \
     && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0755 build/build-ffmpeg.sh /usr/local/bin/build-ffmpeg
@@ -1370,8 +1370,8 @@ RUN apt-get update; \
     apt-get install -y --no-install-recommends \
         libdeflate-dev=1.23-2+deb13u0+dhi0 \
         libdeflate0=1.23-2+deb13u0+dhi0 \
-        libexpat1-dev=2.9.0-1~deb13u1+dhi4 \
-        libexpat1=2.9.0-1~deb13u1+dhi4 \
+        libexpat1-dev=2.9.0-1~deb13u1+dhi5 \
+        libexpat1=2.9.0-1~deb13u1+dhi5 \
         libffi-dev=3.4.8-2+deb13u0+dhi2 \
         libgio-2.0-dev=2.84.4-3~deb13u5+dhi2 \
         libglib2.0-dev=2.84.4-3~deb13u5+dhi2 \
@@ -2043,8 +2043,8 @@ RUN apt-get update; \
         libbrotli1=1.1.0-2+deb13u1+dhi2 \
         libbz2-1.0=1.0.8-6+deb13u0+dhi2 \
         libbz2-dev=1.0.8-6+deb13u0+dhi2 \
-        libexpat1-dev=2.9.0-1~deb13u1+dhi4 \
-        libexpat1=2.9.0-1~deb13u1+dhi4 \
+        libexpat1-dev=2.9.0-1~deb13u1+dhi5 \
+        libexpat1=2.9.0-1~deb13u1+dhi5 \
         libfontconfig-dev=2.15.0-2.3+deb13u0+dhi0 \
         libfontconfig1=2.15.0-2.3+deb13u0+dhi0 \
         libfreetype-dev=2.13.3+dfsg-1+deb13u2+dhi0 \
