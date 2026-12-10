@@ -141,15 +141,10 @@ func TestCheckFFmpeg(t *testing.T) {
 			dir := t.TempDir()
 			bindir := filepath.Join(dir, "out", "bin")
 			stubs := []string{"ffprobe"}
-			write(t, filepath.Join(bindir, "ffprobe"), stubFFprobe)
+			files := map[string]string{filepath.Join(bindir, "ffprobe"): stubFFprobe}
 			if !tt.noFFmpeg {
 				stubs = append(stubs, "ffmpeg")
-				write(t, filepath.Join(bindir, "ffmpeg"), stubFFmpeg)
-			}
-			for _, stub := range stubs {
-				if err := os.Chmod(filepath.Join(bindir, stub), 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
-					t.Fatal(err)
-				}
+				files[filepath.Join(bindir, "ffmpeg")] = stubFFmpeg
 			}
 			for _, list := range ffmpegLists {
 				out, set := tt.lists[list]
@@ -157,21 +152,27 @@ func TestCheckFFmpeg(t *testing.T) {
 					out = new(listOutput(list))
 				}
 				if out != nil {
-					write(t, filepath.Join(bindir, "lists"+list+".txt"), *out)
+					files[filepath.Join(bindir, "lists"+list+".txt")] = *out
 				}
 			}
 			if tt.noMKA {
-				write(t, filepath.Join(bindir, "no-mka"), "")
+				files[filepath.Join(bindir, "no-mka")] = ""
 			}
 			if tt.emptyMKA {
-				write(t, filepath.Join(bindir, "empty-mka"), "")
+				files[filepath.Join(bindir, "empty-mka")] = ""
 			}
 			if !tt.noTLS {
-				write(t, filepath.Join(bindir, "tls.txt"), *cmp.Or(tt.tls, new(tlsTrue)))
+				files[filepath.Join(bindir, "tls.txt")] = *cmp.Or(tt.tls, new(tlsTrue))
 			}
 			expectFile := filepath.Join(dir, "ffmpeg-x.expect")
 			if !tt.noExpect {
-				write(t, expectFile, *cmp.Or(tt.expect, new(expect.String())))
+				files[expectFile] = *cmp.Or(tt.expect, new(expect.String()))
+			}
+			writeFiles(t, files)
+			for _, stub := range stubs {
+				if err := os.Chmod(filepath.Join(bindir, stub), 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
+					t.Fatal(err)
+				}
 			}
 
 			args := []string{"mka"}
@@ -386,22 +387,25 @@ func TestBuildFFmpeg(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(dir, "src")
 			bin := filepath.Join(dir, "bin")
-			write(t, filepath.Join(src, "configure"), stubConfigure)
-			write(t, filepath.Join(bin, "make"), stubMake)
+			files := map[string]string{
+				filepath.Join(src, "configure"):      stubConfigure,
+				filepath.Join(bin, "make"):           stubMake,
+				filepath.Join(src, "licence"):        cmp.Or(tt.licence, "LGPL version 2.1 or later") + "\n",
+				filepath.Join(src, "ffmpeg.banner"):  cmp.Or(tt.banners["ffmpeg"], ffmpegBanner),
+				filepath.Join(src, "ffprobe.banner"): cmp.Or(tt.banners["ffprobe"], ffprobeBanner),
+			}
+			for _, notice := range []string{"LICENSE.md", "COPYING.GPLv2", "COPYING.GPLv3", "COPYING.LGPLv2.1", "COPYING.LGPLv3"} {
+				files[filepath.Join(src, notice)] = notice + "\n"
+			}
+			for flag, file := range map[bool]string{tt.warn: "warn", tt.configureFails: "fail", tt.makeFails: "make-fails"} {
+				if flag {
+					files[filepath.Join(src, file)] = ""
+				}
+			}
+			writeFiles(t, files)
 			for _, stub := range []string{filepath.Join(src, "configure"), filepath.Join(bin, "make")} {
 				if err := os.Chmod(stub, 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
 					t.Fatal(err)
-				}
-			}
-			write(t, filepath.Join(src, "licence"), cmp.Or(tt.licence, "LGPL version 2.1 or later")+"\n")
-			for _, notice := range []string{"LICENSE.md", "COPYING.GPLv2", "COPYING.GPLv3", "COPYING.LGPLv2.1", "COPYING.LGPLv3"} {
-				write(t, filepath.Join(src, notice), notice+"\n")
-			}
-			write(t, filepath.Join(src, "ffmpeg.banner"), cmp.Or(tt.banners["ffmpeg"], ffmpegBanner))
-			write(t, filepath.Join(src, "ffprobe.banner"), cmp.Or(tt.banners["ffprobe"], ffprobeBanner))
-			for flag, file := range map[bool]string{tt.warn: "warn", tt.configureFails: "fail", tt.makeFails: "make-fails"} {
-				if flag {
-					write(t, filepath.Join(src, file), "")
 				}
 			}
 			out := filepath.Join(dir, "out")

@@ -94,21 +94,24 @@ func TestCheckMediaInfo(t *testing.T) {
 			bindir := filepath.Join(dir, "out", "bin")
 			libdir := filepath.Join(dir, "out", "lib")
 			stubs := filepath.Join(dir, "stubs")
-			write(t, filepath.Join(bindir, "mediainfo"), stubMediaInfo)
-			write(t, filepath.Join(stubs, "python3"), stubPython)
+			files := map[string]string{
+				filepath.Join(bindir, "mediainfo"): stubMediaInfo,
+				filepath.Join(stubs, "python3"):    stubPython,
+			}
+			if !tt.noBanner {
+				files[filepath.Join(bindir, "version.txt")] = *cmp.Or(tt.banner, new(bannerOK))
+			}
+			if !tt.noJSON {
+				files[filepath.Join(bindir, "json.txt")] = *cmp.Or(tt.json, new(jsonOK))
+			}
+			if !tt.noLib {
+				files[filepath.Join(libdir, "libmediainfo.so.0")] = *cmp.Or(tt.lib, new(libOK))
+			}
+			writeFiles(t, files)
 			for _, stub := range []string{filepath.Join(bindir, "mediainfo"), filepath.Join(stubs, "python3")} {
 				if err := os.Chmod(stub, 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
 					t.Fatal(err)
 				}
-			}
-			if !tt.noBanner {
-				write(t, filepath.Join(bindir, "version.txt"), *cmp.Or(tt.banner, new(bannerOK)))
-			}
-			if !tt.noJSON {
-				write(t, filepath.Join(bindir, "json.txt"), *cmp.Or(tt.json, new(jsonOK)))
-			}
-			if !tt.noLib {
-				write(t, filepath.Join(libdir, "libmediainfo.so.0"), *cmp.Or(tt.lib, new(libOK)))
 			}
 
 			env := map[string]string{"PATH": stubs + string(os.PathListSeparator) + os.Getenv("PATH")}
