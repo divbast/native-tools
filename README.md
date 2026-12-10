@@ -235,7 +235,8 @@ reads: its own file, the Containerfile stages its build goes through (the
 shared toolchain among them), the build arguments those stages read, the
 files they copy in, divbast/ci's `apt-locked`, which the toolchain copies
 in, and, for each of those stages that installs Debian packages, that
-stage's own entry in `apt.lock.json`. So a change moves only the variants
+stage's own package lists in `apt.lock.json`. The lock's daily index
+date moves no recipe. So a change moves only the variants
 whose build reads it: a change to unrar's stage moves unrar's variants
 and no other, a package of `ffmpeg-bazarr`'s stage moves `ffmpeg:bazarr`
 alone, a package of the toolchain's moves every variant, and a comment
@@ -507,7 +508,8 @@ and the stall check's slots come from that list.
     `sha256:`, `sha384:` or `sha512:` written out;
   - a `Containerfile.dockerignore`;
   - a stage that runs `apt-locked` for another stage's packages, or
-    without its own `COPY apt.lock.json /tmp/`;
+    without its own `COPY apt.lock.json /tmp/`, or inside a heredoc, a
+    quoted command or the JSON form of `RUN`;
   - a stage that copies `apt.lock.json` but has no stage of that name in
     it.
 - A stage that installs Debian packages gets a stage of the same name in

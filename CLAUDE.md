@@ -127,8 +127,9 @@ this project's one record of LLM involvement.
   directives (`# check=`, `# syntax=`); `.dockerignore`; each file
   copied from the named build context `divbast-ci`, read from `.ci`
   (ci's `apt-locked`); and, for each stage of the chain that copies
-  `apt.lock.json`, that stage's own entry of the lock, as written, and
-  none of the rest. What it could
+  `apt.lock.json`, that stage's own amd64 and arm64 package lists of the
+  lock, as written, and none of the rest, not even the stage's inputs
+  hash, which moves with `apt.toml`'s index date every day. What it could
   not see it refuses: a `RUN --mount` bind of the build context (COPY the
   file into a stage instead, which the recipe hashes), a stage named by its
   index or through an ARG, a `**` source, an `ARG` of more than one name,
@@ -138,7 +139,9 @@ this project's one record of LLM involvement.
   checksum or the version moves the recipe), a
   `Containerfile.dockerignore`, which BuildKit reads in place of the
   `.dockerignore` hashed here, a stage that runs `apt-locked` for another
-  stage or without its own `COPY apt.lock.json`, and a stage that copies
+  stage, without its own `COPY apt.lock.json`, or where the RUN's words
+  do not show it (a heredoc, a quoted command, the JSON form), and a
+  stage that copies
   the lock with no entry of its name in it. So an edit to
   unrar's stage republishes unrar's variants and no other, a package of
   one stage of `apt.toml` the variants built on that stage, a comment

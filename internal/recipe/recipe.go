@@ -26,8 +26,9 @@
 //     from the named build context divbast-ci, ci's checkout, which every
 //     build passes as .ci, read from .ci;
 //   - for each stage of the chain that copies apt.lock.json, that stage's
-//     own object of the lock's stages, by name and sha256, as written,
-//     and none of the rest of the file.
+//     own amd64 and arm64 package lists of the lock, by name and sha256,
+//     as written, and none of the rest of the file: not its inputs hash,
+//     which moves with apt.toml's index date every day.
 //
 // A stage installs or downloads its locked Debian packages with ci's
 // apt-locked, which reads its own stage's object of apt.lock.json alone.
@@ -320,10 +321,12 @@ func lockedRuns(s stage, lock bool) error {
 		if in.cmd != "RUN" {
 			continue
 		}
+		seen := 0
 		for i, word := range in.words {
 			if word != aptLocked && !strings.HasSuffix(word, "/"+aptLocked) {
 				continue
 			}
+			seen++
 			if i+2 >= len(in.words) || (in.words[i+1] != "install" && in.words[i+1] != "download") {
 				return fmt.Errorf("stage %s: %s is run other than as %s install|download <stage>, which the recipe cannot follow", s.name, aptLocked, aptLocked)
 			}
@@ -334,6 +337,11 @@ func lockedRuns(s stage, lock bool) error {
 			if !lock {
 				return fmt.Errorf("stage %s: runs %s without copying %s itself, so it reads a lock its recipe does not hold; COPY %s /tmp/ in the stage", s.name, aptLocked, lockFile, lockFile)
 			}
+		}
+		// Any other mention, in a heredoc body, a quoted command or the
+		// JSON form, is a run the words above do not show.
+		if strings.Count(strings.Join(in.lines, "\n"), aptLocked) != seen {
+			return fmt.Errorf("stage %s: %q names %s where the recipe cannot follow it, in a heredoc, a quoted command or the JSON form; run it as a word of the RUN line, %s install|download %s", s.name, in.lines[0], aptLocked, aptLocked, s.name)
 		}
 	}
 	return nil
@@ -602,8 +610,10 @@ func Text(dir string, containerfile []byte, target string, env []byte) (string, 
 
 // hashLock writes, for each stage of stages that locks says copies
 // apt.lock.json, in the Containerfile's order, the sha256 of that stage's
-// own object of the lock's stages, as written: the one part of the file
-// apt-locked reads for it.
+// amd64 and arm64 package lists, as written: the one part of the file
+// apt-locked reads for it. The stage's inputs hash is left out: the
+// generator writes it from apt.toml, index date included, which Renovate
+// moves every day, and apt-locked never reads it.
 func hashLock(b *strings.Builder, dir string, stages []stage, locks map[int]bool) error {
 	if len(locks) == 0 {
 		return nil
@@ -626,7 +636,17 @@ func hashLock(b *strings.Builder, dir string, stages []stage, locks map[int]bool
 		if !ok {
 			return fmt.Errorf("stage %s copies %s, which locks no stage %s: add the stage to apt.toml and regenerate the lock, or copy the lock only where apt-locked runs", s.name, lockFile, s.name)
 		}
-		sum := sha256.Sum256(entry)
+		var lists struct {
+			AMD64 json.RawMessage `json:"amd64"`
+			ARM64 json.RawMessage `json:"arm64"`
+		}
+		if err := json.Unmarshal(entry, &lists); err != nil {
+			return fmt.Errorf("%s: stage %s: %w", lockFile, s.name, err)
+		}
+		if lists.AMD64 == nil || lists.ARM64 == nil {
+			return fmt.Errorf("%s: stage %s locks no amd64 or no arm64 list: regenerate the lock", lockFile, s.name)
+		}
+		sum := sha256.Sum256(fmt.Appendf(nil, "amd64 %d\n%s\narm64 %d\n%s\n", len(lists.AMD64), lists.AMD64, len(lists.ARM64), lists.ARM64))
 		fmt.Fprintf(b, "lock %s %s\n", strconv.Quote(s.name), hex.EncodeToString(sum[:]))
 	}
 	return nil
