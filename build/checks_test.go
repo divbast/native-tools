@@ -85,6 +85,19 @@ func write(t *testing.T, path, data string) {
 	}
 }
 
+// writeFiles writes each file of files, path to data, making its
+// directory. A test builds the files it needs in a map and calls this once;
+// write itself is called from here and from the one test that derives its
+// files from the testdata. gosec's taint check, which the directive on
+// write relies on, follows only a bounded number of a function's callers
+// (securego/gosec#1712), so write must keep far fewer than 32.
+func writeFiles(t *testing.T, files map[string]string) {
+	t.Helper()
+	for path, data := range files {
+		write(t, path, data)
+	}
+}
+
 // runtimes lays out runtime trees as the check-elf stage copies them in,
 // one per name, each shipping the libraries listed for it under
 // usr/lib/<triplet>, or at the path given when a library names one, and
@@ -92,6 +105,7 @@ func write(t *testing.T, path, data string) {
 func runtimes(t *testing.T, trees map[string][]string) string {
 	t.Helper()
 	root := t.TempDir()
+	files := map[string]string{}
 	for name, libs := range trees {
 		if len(libs) == 0 {
 			if err := os.MkdirAll(filepath.Join(root, name, "usr", "lib"), 0o750); err != nil {
@@ -104,12 +118,13 @@ func runtimes(t *testing.T, trees map[string][]string) string {
 		}
 		for _, lib := range libs {
 			if strings.Contains(lib, "/") {
-				write(t, filepath.Join(root, name, lib), "")
+				files[filepath.Join(root, name, lib)] = ""
 				continue
 			}
-			write(t, filepath.Join(dir, lib), "")
+			files[filepath.Join(dir, lib)] = ""
 		}
 	}
+	writeFiles(t, files)
 	return root
 }
 
@@ -118,7 +133,7 @@ func runtimes(t *testing.T, trees map[string][]string) string {
 func binary(t *testing.T, as string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "out", "bin", "ffmpeg")
-	write(t, path, as)
+	writeFiles(t, map[string]string{path: as})
 	return path
 }
 
@@ -274,9 +289,11 @@ func TestCheckELF(t *testing.T) {
 			}
 			if tt.carrierLibs != nil {
 				carrier := t.TempDir()
+				libs := map[string]string{}
 				for _, lib := range tt.carrierLibs {
-					write(t, filepath.Join(carrier, "lib", lib), "")
+					libs[filepath.Join(carrier, "lib", lib)] = ""
 				}
+				writeFiles(t, libs)
 				args = append(args, carrier)
 			}
 			root := runtimes(t, tt.trees)
@@ -372,11 +389,13 @@ func TestRecords(t *testing.T) {
 				"sbom.cdx.json": new(`{"bomFormat": "CycloneDX"}` + "\n"),
 			}
 			maps.Copy(files, tt.files)
+			written := map[string]string{}
 			for name, body := range files {
 				if body != nil {
-					write(t, filepath.Join(records, name), *body)
+					written[filepath.Join(records, name)] = *body
 				}
 			}
+			writeFiles(t, written)
 			env := map[string]string{"RECORDS": records}
 			maps.Copy(env, recordsEnv)
 			maps.Copy(env, tt.set)
@@ -510,19 +529,20 @@ func TestCheckLibvips(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			vips := filepath.Join(dir, "bin", "vips")
-			write(t, vips, stubVips)
-			if err := os.Chmod(vips, 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
-				t.Fatal(err)
-			}
+			stubs := map[string]string{vips: stubVips}
 			if !tt.noConfig {
-				write(t, filepath.Join(dir, "bin", "config.txt"), *cmp.Or(tt.config, new(vipsConfig)))
+				stubs[filepath.Join(dir, "bin", "config.txt")] = *cmp.Or(tt.config, new(vipsConfig))
 			}
 			if !tt.noForeign {
-				write(t, filepath.Join(dir, "bin", "foreign.txt"), *cmp.Or(tt.foreign, new(vipsForeign)))
+				stubs[filepath.Join(dir, "bin", "foreign.txt")] = *cmp.Or(tt.foreign, new(vipsForeign))
 			}
 			expectFile := filepath.Join(dir, "libvips-x.expect")
 			if !tt.noExpect {
-				write(t, expectFile, *cmp.Or(tt.expect, new(vipsExpect)))
+				stubs[expectFile] = *cmp.Or(tt.expect, new(vipsExpect))
+			}
+			writeFiles(t, stubs)
+			if err := os.Chmod(vips, 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
+				t.Fatal(err)
 			}
 
 			r := run(t, "check-libvips", []string{vips, expectFile}, nil)
@@ -606,12 +626,13 @@ func TestCheckPIC(t *testing.T) {
 				t.Fatal(err)
 			}
 			var lines strings.Builder
+			files := map[string]string{}
 			for _, member := range slices.Sorted(maps.Keys(tt.members)) {
 				answers, err := filepath.Abs(filepath.Join("testdata", "readelf", tt.members[member]))
 				if err != nil {
 					t.Fatal(err)
 				}
-				write(t, filepath.Join(archive, member), answers)
+				files[filepath.Join(archive, member)] = answers
 				lines.WriteString(archive + "(" + member + ")\n")
 			}
 			text := lines.String()
@@ -619,7 +640,8 @@ func TestCheckPIC(t *testing.T) {
 				text = strings.ReplaceAll(*tt.lines, "ARCHIVE", archive)
 			}
 			list := filepath.Join(dir, "members")
-			write(t, list, text)
+			files[list] = text
+			writeFiles(t, files)
 
 			r := run(t, "check-pic", []string{list}, nil)
 			if len(tt.want) == 0 {
@@ -712,17 +734,21 @@ func TestCheckPoppler(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			bin := filepath.Join(dir, "out", "pdftohtml")
+			files := map[string]string{}
 			if !tt.noBinary {
-				write(t, bin, stubPdftohtml)
+				files[bin] = stubPdftohtml
+			}
+			if !tt.noVersion {
+				files[filepath.Join(dir, "out", "version.txt")] = *cmp.Or(tt.version, new(versionOK))
+			}
+			if !tt.noHTML {
+				files[filepath.Join(dir, "out", "html.txt")] = *cmp.Or(tt.html, new(html))
+			}
+			writeFiles(t, files)
+			if !tt.noBinary {
 				if err := os.Chmod(bin, 0o700); err != nil { //nolint:gosec // G302: the test's own stub, run by it
 					t.Fatal(err)
 				}
-			}
-			if !tt.noVersion {
-				write(t, filepath.Join(dir, "out", "version.txt"), *cmp.Or(tt.version, new(versionOK)))
-			}
-			if !tt.noHTML {
-				write(t, filepath.Join(dir, "out", "html.txt"), *cmp.Or(tt.html, new(html)))
 			}
 			fixture, err := filepath.Abs(filepath.Join("testdata", "poppler", "fixture.pdf"))
 			if err != nil {
@@ -765,7 +791,7 @@ func TestCheckPopplerUsage(t *testing.T) {
 		t.Errorf("check-poppler.sh with three arguments exited %d, want 2", r.code)
 	}
 	empty := filepath.Join(t.TempDir(), "empty.txt")
-	write(t, empty, "")
+	writeFiles(t, map[string]string{empty: ""})
 	fixture, err := filepath.Abs(filepath.Join("testdata", "poppler", "fixture.pdf"))
 	if err != nil {
 		t.Fatal(err)
