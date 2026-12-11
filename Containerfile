@@ -1436,17 +1436,17 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
 # --exclude-libs makes local; so libvips-cpp.so.42 links GLib from
 # libvips.so.42 and holds no copy of its own. libvips-cpp.so.42 finds
 # libvips.so.42 beside it, through RUNPATH $ORIGIN. Full RELRO, and no
-# text relocation. Each C++ link writes its linker map to /tmp/maps/, which
-# says which members of which archives went in, and ends it with the
-# cross reference table, which says which files reference each symbol.
-# And each C++ link, those of libvips.so.42 and libvips-cpp.so.42 among
-# them, needs every shared library the carrier ships, since meson gives
-# one link's flags to every C++ link, whether or not it calls one itself:
-# the loader then maps each
-# from libvips.so.42's own directory, through its RUNPATH $ORIGIN, before
-# libtiff's or libwebp's own needs are looked for, and those find the
-# copies already mapped by their names. DHI's libraries carry no RUNPATH
-# of their own, and stay as DHI built them.
+# text relocation. Each C++ link writes its linker map to /tmp/maps/,
+# which says which members of which archives went in, and ends it with
+# the cross reference table, which says which files reference each
+# symbol. And each C++ link, those of libvips.so.42 and libvips-cpp.so.42
+# among them, needs every shared library the carrier ships, since meson
+# gives one link's flags to every C++ link, whether or not it calls one
+# itself: the loader then maps each from libvips.so.42's own directory,
+# through its RUNPATH $ORIGIN, before libtiff's or libwebp's own needs
+# are looked for, and those find the copies already mapped by their
+# names. DHI's libraries carry no RUNPATH of their own, and stay as DHI
+# built them.
 RUN --network=none install -d /tmp/maps; \
     shipped=(); \
     for name in ${LIBVIPS_SHARED}; do \
