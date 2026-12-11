@@ -433,7 +433,7 @@ Each build includes what its app uses and leaves out the rest:
   always builds with libheif, fails on every image. Saving AVIF or HEIF
   fails because no encoder is built: AV1 is decode-only. libvips' own formats,
   which need no library (its `.v` format, CSV, matrix and raw), are always
-  built; PPM, Analyze and Radiance are off. Every other optional library
+  built; PPM, QOI, Analyze and Radiance are off. Every other optional library
   is off, SVG, PDF, JPEG XL, JPEG 2000, OpenEXR, OpenSlide, ImageMagick
   and text rendering among them. JPEG is DHI's libjpeg-turbo, not
   mozjpeg. DHI's static archives of libtiff, libpng, libjpeg-turbo,

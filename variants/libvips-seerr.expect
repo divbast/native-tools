@@ -5,6 +5,7 @@ enable C++ binding: true
 enable RAD load/save: false
 enable Analyze7 load: false
 enable PPM load/save: false
+enable QOI load/save: false
 enable GIF load: true
 FFTs with fftw: false
 SIMD support with libhwy: true

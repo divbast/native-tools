@@ -166,8 +166,8 @@ ARG SELINUX_COMMIT=2233a23a4d4f1bf29054037babec13f30d038e65
 # moves the two in one PR, from libvips' release tags, and its regex
 # needs them adjacent and in this order. The stage fetches the commit and
 # checks the tag still names it.
-ARG LIBVIPS_VERSION=v8.18.7
-ARG LIBVIPS_COMMIT=24ad4d042940e6bf99a68871ba886ca8847c9c82
+ARG LIBVIPS_VERSION=v8.19.0
+ARG LIBVIPS_COMMIT=137905684a6826c2a52430a5e513f87f52c524a6
 # poppler's source, a release tag and the commit it names, from poppler's
 # repository on freedesktop.org's GitLab, which the poppler-changedetection
 # stage builds pdftohtml from. Its tags are annotated, and the commit is the
@@ -1428,7 +1428,7 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
     cat /tmp/archives
 # libvips, shared, with every optional library off but those Seerr's
 # image optimiser reaches, so that no library the build image holds can
-# switch a loader or saver on unasked; libvips' own PPM, Analyze and
+# switch a loader or saver on unasked; libvips' own PPM, QOI, Analyze and
 # Radiance formats off; its C++ API on; and no modules, introspection,
 # examples or deprecated API. One GLib: libvips.so.42 keeps GLib's,
 # GObject's and GIO's symbols visible, for sharp and libvips-cpp.so.42 to
@@ -1463,7 +1463,7 @@ RUN --network=none install -d /tmp/maps; \
         --prefix=/opt/libvips --libdir=lib --buildtype=release --default-library=shared --wrap-mode=nodownload \
         -Dauto_features=disabled -Djpeg=enabled -Dpng=enabled -Dwebp=enabled -Dtiff=enabled -Dheif=enabled -Dcgif=enabled \
         -Dexif=enabled -Dlcms=enabled -Dimagequant=enabled -Dhighway=enabled -Dnsgif=true \
-        -Dppm=false -Danalyze=false -Dradiance=false \
+        -Dppm=false -Dqoi=false -Danalyze=false -Dradiance=false \
         -Dcplusplus=true -Dintrospection=disabled -Dmodules=disabled -Dexamples=false -Ddeprecated=false \
         "-Dc_link_args=-Wl,-z,relro,-z,now,-z,text ${exclude[*]}" \
         "-Dcpp_link_args=-Wl,-z,relro,-z,now,-z,text -Wl,-rpath,\$ORIGIN -Wl,-Map=/tmp/maps/ -Wl,--cref ${exclude[*]} -Wl,--no-as-needed ${shipped[*]} -Wl,--as-needed"; \

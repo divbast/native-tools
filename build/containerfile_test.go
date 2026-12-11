@@ -513,7 +513,7 @@ var (
 	}
 	libvipsOff = []string{
 		"-Dauto_features=disabled", "-Danalyze=false", "-Ddeprecated=false", "-Dexamples=false", "-Dintrospection=disabled",
-		"-Dmodules=disabled", "-Dppm=false", "-Dradiance=false",
+		"-Dmodules=disabled", "-Dppm=false", "-Dqoi=false", "-Dradiance=false",
 	}
 )
 
@@ -588,6 +588,7 @@ func TestLibvipsAutoFeaturesDisabled(t *testing.T) {
 		"svg on":            strings.Replace(containerfile, "-Dcgif=enabled ", "-Dcgif=enabled -Drsvg=enabled ", 1),
 		"nsgif off":         strings.Replace(containerfile, "-Dnsgif=true", "-Dnsgif=false", 1),
 		"ppm on":            strings.Replace(containerfile, "-Dppm=false ", "", 1),
+		"qoi on":            strings.Replace(containerfile, "-Dqoi=false ", "", 1),
 		"static":            strings.Replace(containerfile, "--default-library=shared", "--default-library=static", 1),
 		"no stage":          strings.Replace(containerfile, "AS libvips-seerr\n", "AS libvips-build\n", 1),
 		"meson setup twice": strings.Replace(containerfile, "FROM libvips-deps AS libvips-seerr\n", "FROM libvips-deps AS libvips-seerr\nRUN python3 /opt/meson/meson.py setup /tmp/x /src/x\n", 1),
