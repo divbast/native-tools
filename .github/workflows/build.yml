@@ -61,7 +61,7 @@ defaults:
 jobs:
   lint:
     name: lint
-    uses: divbast/ci/.github/workflows/lint.yml@9fd27bfc27a20a5761b34d6a37ecb10cfe2b7dcd # v5.29.0
+    uses: divbast/ci/.github/workflows/lint.yml@230d2067f3fd6c1e083bf8305e53f5e585719e08 # v7.5.0
     permissions:
       contents: read
 
@@ -182,6 +182,7 @@ jobs:
             --build-arg "RECIPE_SHA256=${recipe}"
             --attest 'type=provenance,mode=max'
             --output 'type=oci,dest=/tmp/carrier/carrier.tar,rewrite-timestamp=true'
+            --build-context divbast-ci=.ci
             -f Containerfile
           )
           while IFS= read -r arg; do

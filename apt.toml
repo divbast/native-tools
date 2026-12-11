@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# The Debian packages the Containerfile's build stages install from Docker
+# Hardened Images' own repository, each the root of a stage, as
+# name=version. divbast/ci's divbast-apt-lock resolves every stage, for
+# amd64 and arm64, into apt.lock.json, each package at its exact build and
+# with its .deb's sha256, and each stage installs exactly that list with
+# ci's apt-locked. After any change here, run
+# `go -C .ci run ./cmd/divbast-apt-lock -C ..` with DHI_USERNAME and
+# DHI_TOKEN set; `just lint` fails until the lock is apt.toml's. Renovate
+# moves the roots, the image and the index date, and regenerates the lock
+# in the same pull request. Each image must be the toolchain's, which
+# every stage builds FROM; a stage's parent is the stage it builds FROM.
+# A variant's recipe holds its own stages' entries of the lock alone, so a
+# change to one stage's packages republishes only the variants built on
+# that stage.
+
+[index]
+url = "https://dhi.io/deb/debian/main"
+suite = "trixie"
+date = "20261210143156"
+
+# The tools every build stage uses: the compilers, binutils, make,
+# pkgconf and git. Every other stage builds FROM this one, so its locked
+# set counts as installed under each of them.
+[[stage]]
+name = "toolchain"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+kind = "install"
+packages = [
+  "binutils=2.44-3+deb13u0+dhi10",
+  "g++=4:14.2.0-1+deb13u0+dhi0",
+  "gcc=4:14.2.0-1+deb13u0+dhi0",
+  "git=1:2.47.3-0+deb13u1+dhi4",
+  "make=4.4.1-2+deb13u0+dhi1",
+  "pkgconf=1.8.1-4+deb13u0+dhi1",
+]
+
+# FFmpeg for Bazarr: OpenSSL's and zlib's headers. libssl3t64 is
+# libssl-dev's, at the exact version libssl-dev names: the -dev image has
+# an older build installed, which apt would otherwise keep and so refuse
+# libssl-dev. Renovate moves the two in one pull request.
+[[stage]]
+name = "ffmpeg-bazarr"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+kind = "install"
+parent = "toolchain"
+packages = [
+  "libssl-dev=3.5.10-1~deb13u1+dhi0",
+  "libssl3t64=3.5.10-1~deb13u1+dhi0",
+  "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0",
+]
+
+# FFmpeg for Lidarr: the codec libraries it links statically, and zlib's
+# headers.
+[[stage]]
+name = "ffmpeg-lidarr"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+kind = "install"
+parent = "toolchain"
+packages = [
+  "libmp3lame-dev=3.100-6+deb13u0+dhi0",
+  "libogg-dev=1.3.5-3+deb13u0+dhi0",
+  "libopus-dev=1.5.2-2+deb13u0+dhi0",
+  "libvorbis-dev=1.3.7-3+deb13u0+dhi0",
+  "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0",
+]
+
+# FFmpeg's ffprobe for Sonarr and Radarr: zlib's headers.
+[[stage]]
+name = "ffmpeg-servarr"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+kind = "install"
+parent = "toolchain"
+packages = [
+  "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0",
+]
+
+# MediaInfo: autotools, and zlib's headers.
+[[stage]]
+name = "mediainfo"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+kind = "install"
+parent = "toolchain"
+packages = [
+  "autoconf=2.72-3.1+deb13u0+dhi1",
+  "automake=1:1.17-4+deb13u0+dhi0",
+  "libtool=2.5.4-4+deb13u0+dhi1",
+  "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0",
+]
+
+# The libraries libvips links that are built from source: autotools,
+# autopoint, and PCRE2's and libsepol's headers, for libselinux.
+[[stage]]
+name = "libvips-deps"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+kind = "install"
+parent = "toolchain"
+packages = [
+  "autoconf=2.72-3.1+deb13u0+dhi1",
+  "automake=1:1.17-4+deb13u0+dhi0",
+  "autopoint=0.23.1-2+deb13u0+dhi2",
+  "libpcre2-dev=10.46-1~deb13u3+dhi0",
+  "libsepol-dev=3.8.1-1+deb13u0+dhi1",
+  "libtool=2.5.4-4+deb13u0+dhi1",
+]
+
+# libvips for Seerr: DHI's image libraries, GLib and expat, each -dev
+# package beside the runtime library it links shared or that the SBOM
+# names. libvips-seerr builds FROM libvips-deps, so that stage's locked set
+# counts as installed under this one.
+[[stage]]
+name = "libvips-seerr"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+kind = "install"
+parent = "libvips-deps"
+packages = [
+  "libdeflate-dev=1.23-2+deb13u0+dhi0",
+  "libdeflate0=1.23-2+deb13u0+dhi0",
+  "libexpat1-dev=2.9.0-1~deb13u1+dhi5",
+  "libexpat1=2.9.0-1~deb13u1+dhi5",
+  "libffi-dev=3.4.8-2+deb13u0+dhi2",
+  "libgio-2.0-dev=2.84.4-3~deb13u5+dhi2",
+  "libglib2.0-dev=2.84.4-3~deb13u5+dhi2",
+  "libjbig-dev=2.1-6.1+deb13u0+dhi1",
+  "libjbig0=2.1-6.1+deb13u0+dhi1",
+  "libjpeg62-turbo-dev=1:2.1.5-4+deb13u0+dhi0",
+  "libjpeg62-turbo=1:2.1.5-4+deb13u0+dhi0",
+  "liblcms2-dev=2.16-2+deb13u2+dhi2",
+  "liblerc-dev=4.0.0+ds-5+deb13u0+dhi1",
+  "liblerc4=4.0.0+ds-5+deb13u0+dhi1",
+  "liblzma-dev=5.8.1-1+deb13u2+dhi0",
+  "liblzma5=5.8.1-1+deb13u2+dhi0",
+  "libpcre2-dev=10.46-1~deb13u3+dhi0",
+  "libpng-dev=1.6.48-1+deb13u6+dhi0",
+  "libpng16-16t64=1.6.48-1+deb13u6+dhi0",
+  "libselinux1-dev=3.8.1-1+deb13u0+dhi2",
+  "libsepol-dev=3.8.1-1+deb13u0+dhi1",
+  "libsharpyuv-dev=1.5.0-0.1+deb13u0+dhi0",
+  "libsharpyuv0=1.5.0-0.1+deb13u0+dhi0",
+  "libsysprof-capture-4-dev=48.0-2+deb13u0+dhi0",
+  "libtiff-dev=4.7.0-3+deb13u3+dhi3",
+  "libtiff6=4.7.0-3+deb13u3+dhi3",
+  "libwebp-dev=1.5.0-0.1+deb13u0+dhi0",
+  "libwebp7=1.5.0-0.1+deb13u0+dhi0",
+  "libwebpdemux2=1.5.0-0.1+deb13u0+dhi0",
+  "libwebpmux3=1.5.0-0.1+deb13u0+dhi0",
+  "libzstd-dev=1.5.7+dfsg-1+deb13u1+dhi0",
+  "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0",
+]
+
+# pdftohtml for changedetection.io: FreeType, Fontconfig, Brotli and zlib,
+# and the runtime libraries the carrier ships or the SBOM names.
+[[stage]]
+name = "poppler-changedetection"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+kind = "install"
+parent = "toolchain"
+packages = [
+  "fontconfig-config=2.15.0-2.3+deb13u0+dhi0",
+  "fonts-dejavu-core=2.37-8+deb13u0+dhi0",
+  "fonts-dejavu-mono=2.37-8+deb13u0+dhi0",
+  "libbrotli-dev=1.1.0-2+deb13u1+dhi2",
+  "libbrotli1=1.1.0-2+deb13u1+dhi2",
+  "libbz2-1.0=1.0.8-6+deb13u0+dhi2",
+  "libbz2-dev=1.0.8-6+deb13u0+dhi2",
+  "libexpat1-dev=2.9.0-1~deb13u1+dhi5",
+  "libexpat1=2.9.0-1~deb13u1+dhi5",
+  "libfontconfig-dev=2.15.0-2.3+deb13u0+dhi0",
+  "libfontconfig1=2.15.0-2.3+deb13u0+dhi0",
+  "libfreetype-dev=2.13.3+dfsg-1+deb13u2+dhi0",
+  "libfreetype6=2.13.3+dfsg-1+deb13u2+dhi0",
+  "libpng-dev=1.6.48-1+deb13u6+dhi0",
+  "libpng16-16t64=1.6.48-1+deb13u6+dhi0",
+  "uuid-dev=2.41.5-0+deb13u1+dhi3",
+  "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0",
+]

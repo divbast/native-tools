@@ -82,14 +82,6 @@
     },
     {
       "customType": "regex",
-      "description": "Every package the Containerfile's stages install with apt, each pinned name=version on a line of its own, to Docker Hardened Images' own build: the toolchain's, each tool stage's headers and build tools, the codec libraries ffmpeg-lidarr links in statically, the image libraries libvips-seerr links into libvips statically, and the FreeType, Fontconfig and Brotli poppler-changedetection builds against. They come from DHI's own Debian repository, the one those stages' apt reads alone, since the toolchain deletes Debian's sources, and whose amd64 and arm64 indexes carry the same versions. Most end +dhiN; a package of DHI's own may not. DHI deletes a superseded build, so a pin left behind fails the build until this moves it.",
-      "managerFilePatterns": ["/^Containerfile$/"],
-      "matchStrings": [" (?<depName>[a-z0-9][a-z0-9.+-]*)=(?<currentValue>[0-9][^\\s=;]*) \\\\"],
-      "datasourceTemplate": "deb",
-      "registryUrlTemplate": "https://dhi.io/deb/debian/main?suite=trixie&components=main&binaryArch=amd64"
-    },
-    {
-      "customType": "regex",
       "description": "ARG ZENLIB_VERSION and the ARG ZENLIB_COMMIT beneath it, captured together, from MediaArea/ZenLib's tags: its digest is the commit the tag names, which the mediainfo stage checks out and checks the tag still names. The versioning reads release tags alone, v0.4.41, so MediaArea's older tag shapes never match. The two ARGs must stay adjacent and in this order.",
       "managerFilePatterns": ["/^Containerfile$/"],
       "matchStrings": ["ARG ZENLIB_VERSION=(?<currentValue>\\S+)\\nARG ZENLIB_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
@@ -252,14 +244,6 @@
       "description": "CMake, which builds libheif and poppler and nothing a carrier holds, in a PR of its own, merging once every check passes: the cmake stage fails on a tag that no longer names its commit and on a cmake that reports another release, and libvips-deps', libvips-seerr's and poppler-changedetection's builds run all their checks with it. It moves libvips-seerr's and poppler-changedetection's recipes.",
       "matchDepNames": ["Kitware/CMake"],
       "labels": ["libvips", "poppler"],
-      "commitMessagePrefix": "build:",
-      "automerge": true
-    },
-    {
-      "description": "Every DHI package the Containerfile pins moves in one PR, and merges once every check passes: each stage that installs one fails on a package DHI no longer serves, and the tools built with them on their own checks, as each variant's build runs them. A toolchain package is in every variant's recipe, so its PR, once merged, republishes every carrier.",
-      "matchManagers": ["custom.regex"],
-      "matchDatasources": ["deb"],
-      "groupName": "DHI build packages",
       "commitMessagePrefix": "build:",
       "automerge": true
     },

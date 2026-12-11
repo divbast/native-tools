@@ -40,11 +40,12 @@ permissions: {}
 jobs:
   renovate:
     name: renovate
-    uses: divbast/ci/.github/workflows/renovate.yml@9fd27bfc27a20a5761b34d6a37ecb10cfe2b7dcd # v5.29.0
+    uses: divbast/ci/.github/workflows/renovate.yml@230d2067f3fd6c1e083bf8305e53f5e585719e08 # v7.5.0
     with:
       automerge: ${{ vars.NATIVE_TOOLS_AUTOMERGE == 'enabled' }}
       # The Containerfile builds on Docker Hardened Images, whose tags and
-      # digests dhi.io shows only to a login.
+      # digests dhi.io shows only to a login, and divbast-apt-lock pulls
+      # the image it resolves apt.lock.json in with it.
       dhi-username: ${{ vars.DHI_USERNAME }}
     # The App's key lives in this repository's `renovate` environment, and a
     # called workflow sees an environment secret only when its caller passes
