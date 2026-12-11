@@ -209,7 +209,7 @@ _check-poppler-runtime VARIANT:
 lint:
     {{ just_executable() }} ci-fresh actions-check workflow-audit actionlint shell-lint go-lint go-test reuse-lint ci-tools
     hadolint Containerfile
-    '{{ ci_dir }}/bin/divbast-apt-lock' -check
+    .ci/bin/divbast-apt-lock -check
 
 # The Go tests alone
 test:
