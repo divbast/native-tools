@@ -1428,7 +1428,7 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
     cat /tmp/archives
 # libvips, shared, with every optional library off but those Seerr's
 # image optimiser reaches, so that no library the build image holds can
-# switch a loader or saver on unasked; libvips' own PPM, Analyze and
+# switch a loader or saver on unasked; libvips' own PPM, QOI, Analyze and
 # Radiance formats off; its C++ API on; and no modules, introspection,
 # examples or deprecated API. One GLib: libvips.so.42 keeps GLib's,
 # GObject's and GIO's symbols visible, for sharp and libvips-cpp.so.42 to
@@ -1463,7 +1463,7 @@ RUN --network=none install -d /tmp/maps; \
         --prefix=/opt/libvips --libdir=lib --buildtype=release --default-library=shared --wrap-mode=nodownload \
         -Dauto_features=disabled -Djpeg=enabled -Dpng=enabled -Dwebp=enabled -Dtiff=enabled -Dheif=enabled -Dcgif=enabled \
         -Dexif=enabled -Dlcms=enabled -Dimagequant=enabled -Dhighway=enabled -Dnsgif=true \
-        -Dppm=false -Danalyze=false -Dradiance=false \
+        -Dppm=false -Dqoi=false -Danalyze=false -Dradiance=false \
         -Dcplusplus=true -Dintrospection=disabled -Dmodules=disabled -Dexamples=false -Ddeprecated=false \
         "-Dc_link_args=-Wl,-z,relro,-z,now,-z,text ${exclude[*]}" \
         "-Dcpp_link_args=-Wl,-z,relro,-z,now,-z,text -Wl,-rpath,\$ORIGIN -Wl,-Map=/tmp/maps/ -Wl,--cref ${exclude[*]} -Wl,--no-as-needed ${shipped[*]} -Wl,--as-needed"; \
