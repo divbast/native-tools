@@ -670,6 +670,156 @@ func TestCheckPIC(t *testing.T) {
 	}
 }
 
+// vipsMapFixture is the part of libvips.so.42's linker map check-cpp-members
+// reads, as GNU ld 2.44 writes it: libvips.so.42 takes members of libhwy.a
+// and libcgif.a, and none of libother.a. LIB stands for the archives'
+// directory.
+const vipsMapFixture = `Archive member included to satisfy reference by file (symbol)
+
+LIB/libhwy.a(hwy_targets.cc.o)
+                              libvips/iofuncs/libiofuncs.a.p/vector.cpp.o (hwy::SetSupportedTargetsForTest(long))
+LIB/libcgif.a(src_cgif.c.o)   libvips/foreign/libforeign.a.p/cgifsave.c.o (cgif_newgif)
+
+Discarded input sections
+
+`
+
+// cppMapFixture is libvips-cpp.so.42's map, linked with -Wl,--cref:
+// MEMBERS stands for the "Archive member included" lines, and its Cross
+// Reference Table lists who references each symbol the members define,
+// a long name with its file on the same line, a short one padded to the
+// file's column.
+const cppMapFixture = `Archive member included to satisfy reference by file (symbol)
+
+MEMBERS
+Discarded input sections
+
+Cross Reference Table
+
+Symbol                                            File
+cgif_raw_close                                    LIB/libcgif.a(src_cgif_raw.c.o)
+                                                  cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o
+                                                  cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o
+cgif_raw_newgif                                   LIB/libcgif.a(src_cgif_raw.c.o)
+std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_dispose() LIB/libhwy.a(hwy_abort.cc.o)
+                                                  cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o
+`
+
+// TestCheckCPPMembers runs check-cpp-members on linker maps as GNU ld
+// writes them, each archive a directory of members for the ar stub, each
+// member naming the testdata/readelf case whose sW.txt the readelf stub
+// answers with: what GNU readelf 2.44 printed for -C -sW of libhwy.a's
+// hwy_abort.cc.o, whose symbols are all hidden, and of libcgif.a's
+// src_cgif_raw.c.o, whose are not.
+func TestCheckCPPMembers(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// members are libvips-cpp.so.42's map's member lines.
+		members string
+		// vipsMap and cppMap replace the maps when set.
+		vipsMap, cppMap *string
+		// allowed are parts of the lines printed, in order.
+		allowed []string
+		// want are the ERROR lines, by a part of each, sorted.
+		want []string
+	}{
+		{name: "no-member", members: ""},
+		{
+			name:    "hidden-member-of-a-shared-archive",
+			members: "LIB/libhwy.a(hwy_abort.cc.o)\n                              cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o (_M_dispose())\n",
+			allowed: []string{"libhwy.a(hwy_abort.cc.o): every symbol it defines is hidden"},
+		},
+		{
+			name:    "exported-member-of-another-archive",
+			members: "LIB/libother.a(x.o)            cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o (cgif_raw_close)\n",
+			allowed: []string{"libother.a(x.o): libvips.so.42 links nothing of libother.a"},
+		},
+		{
+			name:    "exported-member-of-a-shared-archive",
+			members: "LIB/libcgif.a(src_cgif_raw.c.o)\n                              cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o (cgif_raw_close)\nLIB/libhwy.a(hwy_abort.cc.o)\n                              cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o (_M_dispose())\n",
+			allowed: []string{"libhwy.a(hwy_abort.cc.o): every symbol it defines is hidden"},
+			want: []string{
+				"defines cgif_raw_addframe, which is not hidden, referenced by no file",
+				"libcgif.a(src_cgif_raw.c.o), whose archive libvips.so.42 links too, and it defines cgif_raw_close, which is not hidden, referenced by cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o, cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o",
+				"defines cgif_raw_newgif, which is not hidden, referenced by no file",
+			},
+		},
+		{
+			name: "a-member-missing", members: "LIB/libhwy.a(gone.o)            cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o (x)\n",
+			want: []string{"libhwy.a(gone.o) cannot be read"},
+		},
+		{name: "vips-map-unread", members: "", vipsMap: new("Memory Configuration\n"), want: []string{"lists no archive member: libvips.so.42's map was not read"}},
+		{
+			name: "no-cross-reference-table", members: "",
+			cppMap: new("Archive member included to satisfy reference by file (symbol)\n\nDiscarded input sections\n"),
+			want:   []string{"has no Cross Reference Table: libvips-cpp.so.42 was not linked with -Wl,--cref"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			lib := filepath.Join(dir, "lib")
+			files := map[string]string{}
+			for member, answers := range map[string]string{
+				"libhwy.a/hwy_abort.cc.o":    "hidden-arm64",
+				"libcgif.a/src_cgif_raw.c.o": "exported-arm64",
+				"libother.a/x.o":             "exported-arm64",
+			} {
+				path, err := filepath.Abs(filepath.Join("testdata", "readelf", answers))
+				if err != nil {
+					t.Fatal(err)
+				}
+				files[filepath.Join(lib, member)] = path
+			}
+			vipsMap, cppMap := vipsMapFixture, strings.Replace(cppMapFixture, "MEMBERS\n", tt.members, 1)
+			if tt.vipsMap != nil {
+				vipsMap = *tt.vipsMap
+			}
+			if tt.cppMap != nil {
+				cppMap = *tt.cppMap
+			}
+			files[filepath.Join(dir, "vips.map")] = strings.ReplaceAll(vipsMap, "LIB", lib)
+			files[filepath.Join(dir, "cpp.map")] = strings.ReplaceAll(cppMap, "LIB", lib)
+			writeFiles(t, files)
+
+			r := run(t, "check-cpp-members", []string{filepath.Join(dir, "vips.map"), filepath.Join(dir, "cpp.map")}, nil)
+			printed := slices.Collect(strings.Lines(r.stdout))
+			if len(printed) != len(tt.allowed) {
+				t.Errorf("printed %q, want one line per %q", printed, tt.allowed)
+			}
+			for i, part := range tt.allowed {
+				if i < len(printed) && !strings.Contains(printed[i], part) {
+					t.Errorf("printed %q, want it to hold %q", printed[i], part)
+				}
+			}
+			if len(tt.want) == 0 {
+				if r.code != 0 {
+					t.Fatalf("check-cpp-members.sh exited %d:\n%s", r.code, r.stderr)
+				}
+				return
+			}
+			if r.code != 1 {
+				t.Fatalf("check-cpp-members.sh exited %d, want 1 naming %q:\n%s", r.code, tt.want, r.stderr)
+			}
+			got := r.errorLines()
+			if len(got) != len(tt.want) {
+				t.Fatalf("ERROR lines = %q, want %d, one per %q", got, len(tt.want), tt.want)
+			}
+			slices.Sort(got)
+			for i, part := range tt.want {
+				if !strings.Contains(got[i], part) {
+					t.Errorf("ERROR line %q, want it to hold %q", got[i], part)
+				}
+			}
+		})
+	}
+	if r := run(t, "check-cpp-members", []string{"one"}, nil); r.code != 2 {
+		t.Errorf("check-cpp-members.sh with one argument exited %d, want 2", r.code)
+	}
+}
+
 // stubPdftohtml stands in for the built pdftohtml. Asked for -v, it prints
 // version.txt beside it to stderr, as pdftohtml prints its version. Asked
 // to convert, as changedetection.io asks it, `pdftohtml -stdout - -s

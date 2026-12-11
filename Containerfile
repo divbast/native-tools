@@ -1437,7 +1437,9 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
 # libvips.so.42 and holds no copy of its own. libvips-cpp.so.42 finds
 # libvips.so.42 beside it, through RUNPATH $ORIGIN. Full RELRO, and no
 # text relocation. Each C++ link writes its linker map to /tmp/maps/, which
-# says which members of which archives went in. And each C++ link, those
+# says which members of which archives went in, and ends it with the
+# cross reference table, which says which files reference each symbol.
+# And each C++ link, those
 # of libvips.so.42 and libvips-cpp.so.42 among them, needs every shared
 # library the carrier ships, since meson gives one link's flags to every
 # C++ link, whether or not it calls one itself: the loader then maps each
@@ -1464,26 +1466,25 @@ RUN --network=none install -d /tmp/maps; \
         -Dppm=false -Danalyze=false -Dradiance=false \
         -Dcplusplus=true -Dintrospection=disabled -Dmodules=disabled -Dexamples=false -Ddeprecated=false \
         "-Dc_link_args=-Wl,-z,relro,-z,now,-z,text ${exclude[*]}" \
-        "-Dcpp_link_args=-Wl,-z,relro,-z,now,-z,text -Wl,-rpath,\$ORIGIN -Wl,-Map=/tmp/maps/ ${exclude[*]} -Wl,--no-as-needed ${shipped[*]} -Wl,--as-needed"; \
+        "-Dcpp_link_args=-Wl,-z,relro,-z,now,-z,text -Wl,-rpath,\$ORIGIN -Wl,-Map=/tmp/maps/ -Wl,--cref ${exclude[*]} -Wl,--no-as-needed ${shipped[*]} -Wl,--as-needed"; \
     python3 /opt/meson/meson.py compile -C /tmp/libvips; \
     python3 /opt/meson/meson.py install -C /tmp/libvips
 # The archives the link took members from, as libvips.so.42's linker map
 # lists them, go to /tmp/linked, for the checks and the SBOM below:
-# libvips' own, which it links whole, are not among them. libvips-cpp.so.42
-# must take members from no archive at all, so it holds no copy of
-# anything libvips.so.42 holds.
+# libvips' own, which it links whole, are not among them. meson gives
+# libvips-cpp.so.42's link every archive too, and check-cpp-members fails
+# each member it took that is a second copy that matters: one of an
+# archive libvips.so.42 links too, that defines a symbol that is not
+# hidden. It prints each member it allows, and why.
+COPY --chmod=0755 build/check-cpp-members.sh /usr/local/bin/check-cpp-members
 RUN maps=(/tmp/maps/libvips.so.42.*.map); \
     cpp=(/tmp/maps/libvips-cpp.so.42.*.map); \
     test "${#maps[@]}" -eq 1 -a -f "${maps[0]}" -a "${#cpp[@]}" -eq 1 -a -f "${cpp[0]}"; \
     included='/^Archive member included/ {f = 1; next} /^(Discarded input sections|Allocating common symbols|Memory Configuration)/ {f = 0} f'; \
     awk "${included}" "${maps[0]}" >/tmp/members; \
     grep -oE '^/[^ (]+\.a' /tmp/members | sort -u >/tmp/linked; \
-    awk "${included}" "${cpp[0]}" >/tmp/members; \
-    if grep -E '^/[^ (]+\.a' /tmp/members >&2; then \
-        echo "libvips-cpp.so.42 took members of the archives above: it holds a copy of its own" >&2; \
-        exit 1; \
-    fi; \
     rm /tmp/members; \
+    check-cpp-members "${maps[0]}" "${cpp[0]}"; \
     shared="${LIBVIPS_SHARED} zstd"; \
     if grep -E "/lib(${shared// /|})\.a\$" /tmp/linked >&2; then \
         echo "libvips.so.42 links the archives above, of libraries it links shared: they would be in the process twice" >&2; \

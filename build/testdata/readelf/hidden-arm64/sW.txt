@@ -1,0 +1,47 @@
+
+Symbol table '.symtab' contains 44 entries:
+   Num:    Value          Size Type    Bind   Vis      Ndx Name
+     0: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT  UND 
+     1: 0000000000000000     0 FILE    LOCAL  DEFAULT  ABS abort.cc
+     2: 0000000000000000     0 SECTION LOCAL  DEFAULT    2 .text
+     3: 0000000000000000     0 SECTION LOCAL  DEFAULT    4 .data
+     4: 0000000000000000     0 SECTION LOCAL  DEFAULT    5 .bss
+     5: 0000000000000000     0 SECTION LOCAL  DEFAULT    6 .rodata.str1.8
+     6: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT    6 $d
+     7: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT    2 $x
+     8: 0000000000000000   192 FUNC    LOCAL  DEFAULT    2 void std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_construct<char const*>(char const*, char const*, std::forward_iterator_tag) [clone .isra.0]
+     9: 00000000000000c0   160 FUNC    LOCAL  DEFAULT    2 hwy::(anonymous namespace)::GetBaseName(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)
+    10: 0000000000000000     0 SECTION LOCAL  DEFAULT    7 .text._ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE10_M_disposeEv
+    11: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT    7 $x
+    12: 0000000000000000     0 NOTYPE  LOCAL  DEFAULT    5 $d
+    13: 0000000000000000     8 OBJECT  LOCAL  DEFAULT    5 hwy::(anonymous namespace)::AtomicWarnFunc()::func
+    14: 0000000000000008     8 OBJECT  LOCAL  DEFAULT    5 hwy::GetWarnFunc()::func
+    15: 0000000000000010     8 OBJECT  LOCAL  DEFAULT    5 hwy::(anonymous namespace)::AtomicAbortFunc()::func
+    16: 0000000000000018     8 OBJECT  LOCAL  DEFAULT    5 hwy::GetAbortFunc()::func
+    17: 0000000000000000     0 SECTION LOCAL  DEFAULT   10 .note.GNU-stack
+    18: 0000000000000014     0 NOTYPE  LOCAL  DEFAULT   11 $d
+    19: 0000000000000000     0 SECTION LOCAL  DEFAULT   11 .eh_frame
+    20: 0000000000000000     0 SECTION LOCAL  DEFAULT    9 .comment
+    21: 0000000000000000     0 SECTION LOCAL  DEFAULT    1 .group
+    22: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND operator new(unsigned long)
+    23: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND memcpy
+    24: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND std::__throw_length_error(char const*)
+    25: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND std::__throw_out_of_range_fmt(char const*, ...)
+    26: 0000000000000160    20 FUNC    GLOBAL HIDDEN     2 hwy::GetWarnFunc()
+    27: 0000000000000180    24 FUNC    GLOBAL HIDDEN     2 hwy::GetAbortFunc()
+    28: 00000000000001a0    28 FUNC    GLOBAL HIDDEN     2 hwy::SetWarnFunc(void (*)(char const*, int, char const*))
+    29: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND __aarch64_swp8_acq_rel
+    30: 00000000000001c0    32 FUNC    GLOBAL HIDDEN     2 hwy::SetAbortFunc(void (*)(char const*, int, char const*))
+    31: 00000000000001e0   472 FUNC    GLOBAL HIDDEN     2 hwy::Warn(char const*, int, char const*, ...)
+    32: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND __stack_chk_guard
+    33: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND __vsnprintf_chk
+    34: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND stderr
+    35: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND strlen
+    36: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND __fprintf_chk
+    37: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND operator delete(void*, unsigned long)
+    38: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND __stack_chk_fail
+    39: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND std::__throw_logic_error(char const*)
+    40: 0000000000000000    36 FUNC    WEAK   HIDDEN     7 std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_dispose()
+    41: 00000000000003c0   380 FUNC    GLOBAL HIDDEN     2 hwy::Abort(char const*, int, char const*, ...)
+    42: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND fflush
+    43: 0000000000000000     0 NOTYPE  GLOBAL DEFAULT  UND abort
