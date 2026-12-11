@@ -319,7 +319,11 @@ file, and these run for each tool:
   `libvips-cpp.so.42` defines a GLib, GObject or GIO symbol, holds their
   code, or calls one of their functions that `libvips.so.42` does not
   export; when `libvips.so.42` exports a symbol of any other library
-  linked in; when `libvips-cpp.so.42` has no `RUNPATH` of `$ORIGIN`; and
+  linked in; when `libvips-cpp.so.42`'s link takes a member of a static
+  archive that `libvips.so.42` links too, and that member defines a
+  symbol that is not hidden: the build prints the member, the symbol and
+  the files that reference it, as the linker's cross reference table
+  lists them; when `libvips-cpp.so.42` has no `RUNPATH` of `$ORIGIN`; and
   when `pkg-config`, reading the carrier's `.pc` files alone, gives for
   `vips-cpp` more than the carrier's flags, or any library for
   `glib-2.0`, or when `vips/vips8` does not compile with the headers

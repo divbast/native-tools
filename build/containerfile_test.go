@@ -604,6 +604,68 @@ func TestLibvipsAutoFeaturesDisabled(t *testing.T) {
 	}
 }
 
+// libvipsCPPLinkProblems reports a libvips-seerr stage whose meson setup
+// does not give every C++ link -Wl,-Map=/tmp/maps/ and -Wl,--cref, so that
+// libvips-cpp.so.42's map ends in its cross reference table; that does not
+// copy build/check-cpp-members.sh in; or that does not run it on
+// libvips.so.42's map and libvips-cpp.so.42's, in that order, writing
+// /tmp/linked-members, which check-pic reads.
+func libvipsCPPLinkProblems(containerfile string) []string {
+	all := stages(containerfile)
+	at := slices.IndexFunc(all, func(s stage) bool { return s.name == "libvips-seerr" })
+	if at < 0 {
+		return []string{"the Containerfile has no stage libvips-seerr"}
+	}
+	var problems []string
+	link := regexp.MustCompile(`"-Dcpp_link_args=[^"]*"`).FindAllString(strings.Join(all[at].lines, "\n"), -1)
+	if len(link) != 1 {
+		problems = append(problems, fmt.Sprintf("the libvips-seerr stage sets -Dcpp_link_args %d times, not once", len(link)))
+	} else {
+		args := strings.Fields(strings.Trim(strings.TrimPrefix(link[0], `"-Dcpp_link_args=`), `"`))
+		for _, want := range []string{"-Wl,-Map=/tmp/maps/", "-Wl,--cref"} {
+			if !slices.Contains(args, want) {
+				problems = append(problems, "the libvips-seerr stage's -Dcpp_link_args does not hold "+want)
+			}
+		}
+	}
+	if !slices.Contains(all[at].lines, "COPY --chmod=0755 build/check-cpp-members.sh /usr/local/bin/check-cpp-members") {
+		problems = append(problems, "the libvips-seerr stage does not COPY build/check-cpp-members.sh in")
+	}
+	if !slices.Contains(all[at].lines, `    check-cpp-members "${maps[0]}" "${cpp[0]}" /tmp/linked-members; \`) {
+		problems = append(problems, "the libvips-seerr stage does not run check-cpp-members on libvips.so.42's map and libvips-cpp.so.42's")
+	}
+	return problems
+}
+
+// TestLibvipsCPPLinkChecked checks libvipsCPPLinkProblems against the
+// Containerfile, and against the stage written each way it refuses.
+func TestLibvipsCPPLinkChecked(t *testing.T) {
+	t.Parallel()
+	containerfile := read(t, "../Containerfile")
+	for _, problem := range libvipsCPPLinkProblems(containerfile) {
+		t.Error(problem)
+	}
+	for name, mutant := range map[string]string{
+		"no cross reference": strings.Replace(containerfile, " -Wl,--cref ", " ", 1),
+		"-Cref":              strings.Replace(containerfile, " -Wl,--cref ", " -Wl,-Cref ", 1),
+		"no map":             strings.Replace(containerfile, " -Wl,-Map=/tmp/maps/ ", " ", 1),
+		"no check copied":    strings.Replace(containerfile, "COPY --chmod=0755 build/check-cpp-members.sh /usr/local/bin/check-cpp-members\n", "", 1),
+		"maps swapped":       strings.Replace(containerfile, `check-cpp-members "${maps[0]}" "${cpp[0]}"`, `check-cpp-members "${cpp[0]}" "${maps[0]}"`, 1),
+		"no stage":           strings.Replace(containerfile, "AS libvips-seerr\n", "AS libvips-build\n", 1),
+		"no members written": strings.Replace(containerfile, `"${cpp[0]}" /tmp/linked-members;`, `"${cpp[0]}" /tmp/other;`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if mutant == containerfile {
+				t.Fatal("the mutant is the Containerfile unchanged: its edit no longer applies")
+			}
+			if len(libvipsCPPLinkProblems(mutant)) == 0 {
+				t.Error("passes a stage with " + name)
+			}
+		})
+	}
+}
+
 // glibPackages are the pkg-config packages of GLib, which libvips.so.42
 // holds: no pkg-config file of the libvips carrier may require one, or a
 // consumer's build would link a GLib of its own beside it.

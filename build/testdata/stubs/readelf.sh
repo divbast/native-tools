@@ -7,12 +7,18 @@
 # or the absolute path of a directory laid out as one, whose h.txt, d.txt
 # and lW.txt are what GNU readelf 2.44 printed for -h, -d and -lW of a
 # binary built that way in DHI's Debian 13 toolchain, and rW.txt, for -rW,
-# what it printed for an object file of a static archive.
+# and sW.txt, for -C -sW, what it printed for an object file of a static
+# archive.
 set -euo pipefail
 
+demangle=0
+if [[ "${1}" == -C ]]; then
+	demangle=1
+	shift
+fi
 flag="${1#-}"
-case "${flag}" in
-h | d | lW | rW) ;;
+case "${demangle}:${flag}" in
+0:h | 0:d | 0:lW | 0:rW | 1:sW) ;;
 *)
 	echo "stub readelf: no answer for -${flag}" >&2
 	exit 2
