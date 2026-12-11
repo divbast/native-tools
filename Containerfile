@@ -1439,10 +1439,10 @@ RUN lib="/usr/lib/$(gcc -dumpmachine)"; \
 # text relocation. Each C++ link writes its linker map to /tmp/maps/, which
 # says which members of which archives went in, and ends it with the
 # cross reference table, which says which files reference each symbol.
-# And each C++ link, those
-# of libvips.so.42 and libvips-cpp.so.42 among them, needs every shared
-# library the carrier ships, since meson gives one link's flags to every
-# C++ link, whether or not it calls one itself: the loader then maps each
+# And each C++ link, those of libvips.so.42 and libvips-cpp.so.42 among
+# them, needs every shared library the carrier ships, since meson gives
+# one link's flags to every C++ link, whether or not it calls one itself:
+# the loader then maps each
 # from libvips.so.42's own directory, through its RUNPATH $ORIGIN, before
 # libtiff's or libwebp's own needs are looked for, and those find the
 # copies already mapped by their names. DHI's libraries carry no RUNPATH
@@ -1469,22 +1469,20 @@ RUN --network=none install -d /tmp/maps; \
         "-Dcpp_link_args=-Wl,-z,relro,-z,now,-z,text -Wl,-rpath,\$ORIGIN -Wl,-Map=/tmp/maps/ -Wl,--cref ${exclude[*]} -Wl,--no-as-needed ${shipped[*]} -Wl,--as-needed"; \
     python3 /opt/meson/meson.py compile -C /tmp/libvips; \
     python3 /opt/meson/meson.py install -C /tmp/libvips
-# The archives the link took members from, as libvips.so.42's linker map
-# lists them, go to /tmp/linked, for the checks and the SBOM below:
-# libvips' own, which it links whole, are not among them. meson gives
-# libvips-cpp.so.42's link every archive too, and check-cpp-members fails
-# each member it took that is a second copy that matters: one of an
-# archive libvips.so.42 links too, that defines a symbol that is not
-# hidden. It prints each member it allows, and why.
+# meson gives libvips-cpp.so.42's link every archive libvips.so.42
+# links, and check-cpp-members fails each member it took that is a second
+# copy a library outside could see: one of an archive libvips.so.42 links
+# too, that defines a symbol that is not hidden. It prints each member it
+# allows, and why, and writes the archive members libvips.so.42's linker
+# map lists to /tmp/linked-members, and so the archives they come from to
+# /tmp/linked, for the checks and the SBOM below: libvips' own, which it
+# links whole, are not among them.
 COPY --chmod=0755 build/check-cpp-members.sh /usr/local/bin/check-cpp-members
 RUN maps=(/tmp/maps/libvips.so.42.*.map); \
     cpp=(/tmp/maps/libvips-cpp.so.42.*.map); \
     test "${#maps[@]}" -eq 1 -a -f "${maps[0]}" -a "${#cpp[@]}" -eq 1 -a -f "${cpp[0]}"; \
-    included='/^Archive member included/ {f = 1; next} /^(Discarded input sections|Allocating common symbols|Memory Configuration)/ {f = 0} f'; \
-    awk "${included}" "${maps[0]}" >/tmp/members; \
-    grep -oE '^/[^ (]+\.a' /tmp/members | sort -u >/tmp/linked; \
-    rm /tmp/members; \
-    check-cpp-members "${maps[0]}" "${cpp[0]}"; \
+    check-cpp-members "${maps[0]}" "${cpp[0]}" /tmp/linked-members; \
+    sed 's/(.*//' /tmp/linked-members | sort -u >/tmp/linked; \
     shared="${LIBVIPS_SHARED} zstd"; \
     if grep -E "/lib(${shared// /|})\.a\$" /tmp/linked >&2; then \
         echo "libvips.so.42 links the archives above, of libraries it links shared: they would be in the process twice" >&2; \
@@ -1495,10 +1493,7 @@ RUN maps=(/tmp/maps/libvips.so.42.*.map); \
 # position-independent code, on both architectures: check-pic prints each
 # member that is not, with the relocations it found.
 COPY --chmod=0755 build/check-pic.sh /usr/local/bin/check-pic
-RUN maps=(/tmp/maps/libvips.so.42.*.map); \
-    awk '/^Archive member included/ {f = 1; next} /^(Discarded input sections|Allocating common symbols|Memory Configuration)/ {f = 0} f' "${maps[0]}" \
-        | grep -oE '^/[^ (]+\.a\([^()]+\)' | sort -u >/tmp/linked-members; \
-    check-pic /tmp/linked-members
+RUN check-pic /tmp/linked-members
 # What was built must be exactly variants/libvips-seerr.expect, its build
 # options, libraries, loaders and savers as vips reports them, in every
 # build, a pull request's among them: check-libvips prints the diff to

@@ -608,7 +608,8 @@ func TestLibvipsAutoFeaturesDisabled(t *testing.T) {
 // does not give every C++ link -Wl,-Map=/tmp/maps/ and -Wl,--cref, so that
 // libvips-cpp.so.42's map ends in its cross reference table; that does not
 // copy build/check-cpp-members.sh in; or that does not run it on
-// libvips.so.42's map and libvips-cpp.so.42's, in that order.
+// libvips.so.42's map and libvips-cpp.so.42's, in that order, writing
+// /tmp/linked-members, which check-pic reads.
 func libvipsCPPLinkProblems(containerfile string) []string {
 	all := stages(containerfile)
 	at := slices.IndexFunc(all, func(s stage) bool { return s.name == "libvips-seerr" })
@@ -630,7 +631,7 @@ func libvipsCPPLinkProblems(containerfile string) []string {
 	if !slices.Contains(all[at].lines, "COPY --chmod=0755 build/check-cpp-members.sh /usr/local/bin/check-cpp-members") {
 		problems = append(problems, "the libvips-seerr stage does not COPY build/check-cpp-members.sh in")
 	}
-	if !slices.Contains(all[at].lines, `    check-cpp-members "${maps[0]}" "${cpp[0]}"; \`) {
+	if !slices.Contains(all[at].lines, `    check-cpp-members "${maps[0]}" "${cpp[0]}" /tmp/linked-members; \`) {
 		problems = append(problems, "the libvips-seerr stage does not run check-cpp-members on libvips.so.42's map and libvips-cpp.so.42's")
 	}
 	return problems
@@ -651,6 +652,7 @@ func TestLibvipsCPPLinkChecked(t *testing.T) {
 		"no check copied":    strings.Replace(containerfile, "COPY --chmod=0755 build/check-cpp-members.sh /usr/local/bin/check-cpp-members\n", "", 1),
 		"maps swapped":       strings.Replace(containerfile, `check-cpp-members "${maps[0]}" "${cpp[0]}"`, `check-cpp-members "${cpp[0]}" "${maps[0]}"`, 1),
 		"no stage":           strings.Replace(containerfile, "AS libvips-seerr\n", "AS libvips-build\n", 1),
+		"no members written": strings.Replace(containerfile, `"${cpp[0]}" /tmp/linked-members;`, `"${cpp[0]}" /tmp/other;`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

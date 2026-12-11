@@ -672,13 +672,22 @@ func TestCheckPIC(t *testing.T) {
 
 // vipsMapFixture is the part of libvips.so.42's linker map check-cpp-members
 // reads, as GNU ld 2.44 writes it: libvips.so.42 takes members of libhwy.a
-// and libcgif.a, and none of libother.a. LIB stands for the archives'
-// directory.
+// and libcgif.a, and none of libother.a, links two of libvips' own
+// objects whole, and the next part, which names a member too, follows.
+// LIB stands for the archives' directory.
 const vipsMapFixture = `Archive member included to satisfy reference by file (symbol)
 
+libvips/foreign/libnsgif/libnsgif.a.p/gif.c.o
+                              --whole-archive
+libvips/foreign/libforeign.a.p/archive.c.o
 LIB/libhwy.a(hwy_targets.cc.o)
                               libvips/iofuncs/libiofuncs.a.p/vector.cpp.o (hwy::SetSupportedTargetsForTest(long))
 LIB/libcgif.a(src_cgif.c.o)   libvips/foreign/libforeign.a.p/cgifsave.c.o (cgif_newgif)
+LIB/libcgif.a(src_cgif.c.o)   libvips/foreign/libforeign.a.p/cgifsave.c.o (cgif_addframe)
+VIPSEXTRA
+Merging program properties
+
+Removed property 0xc0000000 to merge crti.o (not found) and LIB/libother.a(x.o) (0x3)
 
 Discarded input sections
 
@@ -692,7 +701,9 @@ Discarded input sections
 const cppMapFixture = `Archive member included to satisfy reference by file (symbol)
 
 MEMBERS
-Discarded input sections
+Merging program properties
+
+Removed property 0xc0000000 to merge crti.o (not found) and LIB/libhwy.a(hwy_abort.cc.o) (0x3)
 
 Cross Reference Table
 
@@ -703,33 +714,41 @@ cgif_raw_close                                    LIB/libcgif.a(src_cgif_raw.c.o
 cgif_raw_newgif                                   LIB/libcgif.a(src_cgif_raw.c.o)
 std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_dispose() LIB/libhwy.a(hwy_abort.cc.o)
                                                   cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o
+vips_sve_add                                      LIB/libcgif.a(sve.o)
+                                                  cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o
 `
+
+// The member lines of cppMapFixture's cases, as GNU ld writes them.
+const (
+	hwyAbortLine = "LIB/libhwy.a(hwy_abort.cc.o)\n                              cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o (_M_dispose())\n"
+	cgifRawLine  = "LIB/libcgif.a(src_cgif_raw.c.o)\n                              cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o (cgif_raw_close)\n"
+)
 
 // TestCheckCPPMembers runs check-cpp-members on linker maps as GNU ld
 // writes them, each archive a directory of members for the ar stub, each
 // member naming the testdata/readelf case whose sW.txt the readelf stub
 // answers with: what GNU readelf 2.44 printed for -C -sW of libhwy.a's
-// hwy_abort.cc.o, whose symbols are all hidden, and of libcgif.a's
-// src_cgif_raw.c.o, whose are not.
+// hwy_abort.cc.o, whose symbols are all hidden; of libcgif.a's
+// src_cgif_raw.c.o, whose are not; of an object with an SVE function,
+// which readelf marks [VARIANT_PCS]; and of an object that defines no
+// global symbol.
 func TestCheckCPPMembers(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
 		// members are libvips-cpp.so.42's map's member lines.
 		members string
-		// vipsMap and cppMap replace the maps when set.
-		vipsMap, cppMap *string
+		// vipsExtra are lines added to libvips.so.42's map's members.
+		vipsExtra string
+		// cppMap replaces libvips-cpp.so.42's map when set.
+		cppMap *string
 		// allowed are parts of the lines printed, in order.
 		allowed []string
 		// want are the ERROR lines, by a part of each, sorted.
 		want []string
 	}{
 		{name: "no-member", members: ""},
-		{
-			name:    "hidden-member-of-a-shared-archive",
-			members: "LIB/libhwy.a(hwy_abort.cc.o)\n                              cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o (_M_dispose())\n",
-			allowed: []string{"libhwy.a(hwy_abort.cc.o): every symbol it defines is hidden"},
-		},
+		{name: "hidden-member-of-a-shared-archive", members: hwyAbortLine, allowed: []string{"libhwy.a(hwy_abort.cc.o): every symbol it defines is hidden"}},
 		{
 			name:    "exported-member-of-another-archive",
 			members: "LIB/libother.a(x.o)            cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o (cgif_raw_close)\n",
@@ -737,7 +756,7 @@ func TestCheckCPPMembers(t *testing.T) {
 		},
 		{
 			name:    "exported-member-of-a-shared-archive",
-			members: "LIB/libcgif.a(src_cgif_raw.c.o)\n                              cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o (cgif_raw_close)\nLIB/libhwy.a(hwy_abort.cc.o)\n                              cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o (_M_dispose())\n",
+			members: cgifRawLine + hwyAbortLine,
 			allowed: []string{"libhwy.a(hwy_abort.cc.o): every symbol it defines is hidden"},
 			want: []string{
 				"defines cgif_raw_addframe, which is not hidden, referenced by no file",
@@ -746,10 +765,47 @@ func TestCheckCPPMembers(t *testing.T) {
 			},
 		},
 		{
+			name:    "the-same-archive-by-another-path",
+			members: "LIB/../lib/libcgif.a(src_cgif_raw.c.o)\n",
+			want:    []string{"cgif_raw_addframe", "cgif_raw_close", "cgif_raw_newgif"},
+		},
+		{
+			name:    "variant-pcs",
+			members: "LIB/libcgif.a(sve.o)          cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o (vips_sve_add)\n",
+			want:    []string{"libcgif.a(sve.o), whose archive libvips.so.42 links too, and it defines vips_sve_add, which is not hidden, referenced by cplusplus/libvips-cpp.so.42.21.0.p/VImage.cpp.o"},
+		},
+		{
+			name: "readelf-not-understood", members: "LIB/libcgif.a(empty.o)\n",
+			want: []string{"libcgif.a(empty.o): readelf output not understood"},
+		},
+		{
 			name: "a-member-missing", members: "LIB/libhwy.a(gone.o)            cplusplus/libvips-cpp.so.42.21.0.p/VError.cpp.o (x)\n",
 			want: []string{"libhwy.a(gone.o) cannot be read"},
 		},
-		{name: "vips-map-unread", members: "", vipsMap: new("Memory Configuration\n"), want: []string{"lists no archive member: libvips.so.42's map was not read"}},
+		{
+			name: "an-archive-missing", members: "LIB/libgone.a(x.o)\n",
+			want: []string{"libgone.a is not there"},
+		},
+		{
+			name: "a-relative-member", members: "lib/libcgif.a(src_cgif_raw.c.o)\n",
+			want: []string{"unexpected line in its archive members: lib/libcgif.a(src_cgif_raw.c.o)"},
+		},
+		{
+			name: "own-object-in-libvips-cpp", members: "libvips/foreign/libforeign.a.p/archive.c.o\n",
+			want: []string{"unexpected line in its archive members: libvips/foreign/libforeign.a.p/archive.c.o"},
+		},
+		{
+			name: "a-member-with-a-space", members: "LIB/libcgif.a(src cgif.o)\n",
+			want: []string{"unexpected line in its archive members: "},
+		},
+		{
+			name: "an-unknown-line-in-libvips", members: "", vipsExtra: "LIB/libhwy.a[hwy_targets.cc.o]\n",
+			want: []string{"unexpected line in its archive members: "},
+		},
+		{
+			name: "libvips-names-a-missing-archive", members: "", vipsExtra: "LIB/libgone.a(x.o)\n",
+			want: []string{"libgone.a, which is not there"},
+		},
 		{
 			name: "no-cross-reference-table", members: "",
 			cppMap: new("Archive member included to satisfy reference by file (symbol)\n\nDiscarded input sections\n"),
@@ -765,6 +821,8 @@ func TestCheckCPPMembers(t *testing.T) {
 			for member, answers := range map[string]string{
 				"libhwy.a/hwy_abort.cc.o":    "hidden-arm64",
 				"libcgif.a/src_cgif_raw.c.o": "exported-arm64",
+				"libcgif.a/sve.o":            "variant-pcs-arm64",
+				"libcgif.a/empty.o":          "no-symbols-arm64",
 				"libother.a/x.o":             "exported-arm64",
 			} {
 				path, err := filepath.Abs(filepath.Join("testdata", "readelf", answers))
@@ -773,10 +831,8 @@ func TestCheckCPPMembers(t *testing.T) {
 				}
 				files[filepath.Join(lib, member)] = path
 			}
-			vipsMap, cppMap := vipsMapFixture, strings.Replace(cppMapFixture, "MEMBERS\n", tt.members, 1)
-			if tt.vipsMap != nil {
-				vipsMap = *tt.vipsMap
-			}
+			vipsMap := strings.Replace(vipsMapFixture, "VIPSEXTRA\n", tt.vipsExtra, 1)
+			cppMap := strings.Replace(cppMapFixture, "MEMBERS\n", tt.members, 1)
 			if tt.cppMap != nil {
 				cppMap = *tt.cppMap
 			}
@@ -784,7 +840,8 @@ func TestCheckCPPMembers(t *testing.T) {
 			files[filepath.Join(dir, "cpp.map")] = strings.ReplaceAll(cppMap, "LIB", lib)
 			writeFiles(t, files)
 
-			r := run(t, "check-cpp-members", []string{filepath.Join(dir, "vips.map"), filepath.Join(dir, "cpp.map")}, nil)
+			out := filepath.Join(dir, "members")
+			r := run(t, "check-cpp-members", []string{filepath.Join(dir, "vips.map"), filepath.Join(dir, "cpp.map"), out}, nil)
 			printed := slices.Collect(strings.Lines(r.stdout))
 			if len(printed) != len(tt.allowed) {
 				t.Errorf("printed %q, want one line per %q", printed, tt.allowed)
@@ -794,14 +851,22 @@ func TestCheckCPPMembers(t *testing.T) {
 					t.Errorf("printed %q, want it to hold %q", printed[i], part)
 				}
 			}
+			written, err := os.ReadFile(out) //nolint:gosec // G304: a file under the test's own temporary directory
 			if len(tt.want) == 0 {
 				if r.code != 0 {
 					t.Fatalf("check-cpp-members.sh exited %d:\n%s", r.code, r.stderr)
+				}
+				want := lib + "/libcgif.a(src_cgif.c.o)\n" + lib + "/libhwy.a(hwy_targets.cc.o)\n"
+				if err != nil || string(written) != want {
+					t.Errorf("MEMBERS = %q (%v), want %q", written, err, want)
 				}
 				return
 			}
 			if r.code != 1 {
 				t.Fatalf("check-cpp-members.sh exited %d, want 1 naming %q:\n%s", r.code, tt.want, r.stderr)
+			}
+			if !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("check-cpp-members.sh failed and wrote MEMBERS anyway: %q", written)
 			}
 			got := r.errorLines()
 			if len(got) != len(tt.want) {
@@ -815,8 +880,8 @@ func TestCheckCPPMembers(t *testing.T) {
 			}
 		})
 	}
-	if r := run(t, "check-cpp-members", []string{"one"}, nil); r.code != 2 {
-		t.Errorf("check-cpp-members.sh with one argument exited %d, want 2", r.code)
+	if r := run(t, "check-cpp-members", []string{"one", "two"}, nil); r.code != 2 {
+		t.Errorf("check-cpp-members.sh with two arguments exited %d, want 2", r.code)
 	}
 }
 
