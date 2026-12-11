@@ -14,6 +14,7 @@
 # Each call to URL is tried again after each delay in FETCH_COMMIT_DELAYS,
 # 10, 30 and 90 seconds unless set, and fails once the last try fails.
 set -euo pipefail
+shopt -s inherit_errexit
 
 fail() {
 	echo "ERROR: ${1}" >&2
