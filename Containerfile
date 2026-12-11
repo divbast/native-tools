@@ -166,8 +166,8 @@ ARG SELINUX_COMMIT=2233a23a4d4f1bf29054037babec13f30d038e65
 # moves the two in one PR, from libvips' release tags, and its regex
 # needs them adjacent and in this order. The stage fetches the commit and
 # checks the tag still names it.
-ARG LIBVIPS_VERSION=v8.18.7
-ARG LIBVIPS_COMMIT=24ad4d042940e6bf99a68871ba886ca8847c9c82
+ARG LIBVIPS_VERSION=v8.19.0
+ARG LIBVIPS_COMMIT=137905684a6826c2a52430a5e513f87f52c524a6
 # poppler's source, a release tag and the commit it names, from poppler's
 # repository on freedesktop.org's GitLab, which the poppler-changedetection
 # stage builds pdftohtml from. Its tags are annotated, and the commit is the
