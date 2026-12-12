@@ -19,7 +19,7 @@
 [index]
 url = "https://dhi.io/deb/debian/main"
 suite = "trixie"
-date = "20261210143156"
+date = "20261212083714"
 
 # The tools every build stage uses: the compilers, binutils, make,
 # pkgconf and git. Every other stage builds FROM this one, so its locked
