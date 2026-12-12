@@ -26,7 +26,7 @@ date = "20261210143156"
 # set counts as installed under each of them.
 [[stage]]
 name = "toolchain"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:1fd63a3990937cb2a900ac1a3d9f90a5db8aa8b880ef6feda04630c8a06399da"
 kind = "install"
 packages = [
   "binutils=2.44-3+deb13u0+dhi10",
@@ -43,7 +43,7 @@ packages = [
 # libssl-dev. Renovate moves the two in one pull request.
 [[stage]]
 name = "ffmpeg-bazarr"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:1fd63a3990937cb2a900ac1a3d9f90a5db8aa8b880ef6feda04630c8a06399da"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -56,7 +56,7 @@ packages = [
 # headers.
 [[stage]]
 name = "ffmpeg-lidarr"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:1fd63a3990937cb2a900ac1a3d9f90a5db8aa8b880ef6feda04630c8a06399da"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -70,7 +70,7 @@ packages = [
 # FFmpeg's ffprobe for Sonarr and Radarr: zlib's headers.
 [[stage]]
 name = "ffmpeg-servarr"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:1fd63a3990937cb2a900ac1a3d9f90a5db8aa8b880ef6feda04630c8a06399da"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -80,7 +80,7 @@ packages = [
 # MediaInfo: autotools, and zlib's headers.
 [[stage]]
 name = "mediainfo"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:1fd63a3990937cb2a900ac1a3d9f90a5db8aa8b880ef6feda04630c8a06399da"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -94,7 +94,7 @@ packages = [
 # autopoint, and PCRE2's and libsepol's headers, for libselinux.
 [[stage]]
 name = "libvips-deps"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:1fd63a3990937cb2a900ac1a3d9f90a5db8aa8b880ef6feda04630c8a06399da"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -112,7 +112,7 @@ packages = [
 # counts as installed under this one.
 [[stage]]
 name = "libvips-seerr"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:1fd63a3990937cb2a900ac1a3d9f90a5db8aa8b880ef6feda04630c8a06399da"
 kind = "install"
 parent = "libvips-deps"
 packages = [
@@ -154,7 +154,7 @@ packages = [
 # and the runtime libraries the carrier ships or the SBOM names.
 [[stage]]
 name = "poppler-changedetection"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:1fd63a3990937cb2a900ac1a3d9f90a5db8aa8b880ef6feda04630c8a06399da"
 kind = "install"
 parent = "toolchain"
 packages = [
