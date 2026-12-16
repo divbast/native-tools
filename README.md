@@ -228,6 +228,12 @@ carrier gave them, so the app's SBOM never restates them.
 
 ## When a tag moves
 
+Main has a merge queue: its run builds every variant on top of main with
+the pull requests queued ahead of it, and publishes nothing. Renovate's
+green updates join the queue, and a pull request that fails there is
+marked red until its next commit. The merge to main then runs `build`
+again, to publish.
+
 A merge and the daily rebuild publish a variant only when what went into
 its carrier moved, as its records show, for either architecture. The
 recipe in `build-info.txt` is the sha256 of what the variant's build
