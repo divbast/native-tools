@@ -12,7 +12,7 @@
         {"package": "libssl3t64=3.5.10-1~deb13u1+dhi0", "sha256": "2d20329fb757bd4b5f6c9a8307050414958af7817d71627da2ceaa23087267b7"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:e7006a2d73045d90881443af58a66c83061754477b4444ee550928b3fd899859"
+      "inputs": "sha256:80934c8eac6fd2adb7631095caad59872238176e4c5ff7d3607e689143c53a8a"
     },
     "ffmpeg-lidarr": {
       "amd64": [
@@ -41,7 +41,7 @@
         {"package": "libvorbisfile3=1.3.7-3+deb13u0+dhi0", "sha256": "138eaa615de2ae8a0988ccb6737264005b6941a11b115cd3754dcd9fe1212e9c"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:76dcb249403b6bb10cd838fd764f2d32f0bf4cdf72ea169ede84d363bc923ad7"
+      "inputs": "sha256:5f88b8369f82133e2ced0fa96eb4d88163a520b5ec9d23ab18bd27534cefa6b3"
     },
     "ffmpeg-servarr": {
       "amd64": [
@@ -50,7 +50,7 @@
       "arm64": [
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:a397f69ab1287172ff8f63dbfc491fde04746ad9907ee8261804cb3a053de03f"
+      "inputs": "sha256:29ff4d03b410f6482b1302a93fa846ba5594d30a7c52bc99a3ce74099aa6e340"
     },
     "libvips-deps": {
       "amd64": [
@@ -89,7 +89,7 @@
         {"package": "m4=1.4.19-8+deb13u0+dhi2", "sha256": "8ecaacdd778776bd0eb454e11fea25f0c6defba337243c51d252a2b325295df3"},
         {"package": "xz-utils=5.8.1-1+deb13u2+dhi0", "sha256": "3bc531e5bf6c9884dcaf29916538c71821202fdb12f234eda992cd077719c9db"}
       ],
-      "inputs": "sha256:97688b5e52a4dc79e9f83587ccd6b66997509d84903d1a6bf9c850531c28ac74"
+      "inputs": "sha256:6a8a81713e95d67ddca30a0cedfdace69b4947f4854471d6b04814491e8d7cb8"
     },
     "libvips-seerr": {
       "amd64": [
@@ -192,7 +192,7 @@
         {"package": "uuid-dev=2.41.5-0+deb13u1+dhi4", "sha256": "0f8ef8f51f98c3e0a4c0dd1e14c5967251cc38f2d89c9efb345516ed5c97c252"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:657eb62d60f9b0d61c5c7d5f70ca334c93128e63497cfac674a7bd922c188831"
+      "inputs": "sha256:dae372fbd433043d762469bcc37d30dad4ba07f365d3db96e8e8d77460450bcb"
     },
     "mediainfo": {
       "amd64": [
@@ -217,7 +217,7 @@
         {"package": "m4=1.4.19-8+deb13u0+dhi2", "sha256": "8ecaacdd778776bd0eb454e11fea25f0c6defba337243c51d252a2b325295df3"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:63c98a020d6dbf600c899065d6002128c0a0a4110cd191b67c2a0369805794fc"
+      "inputs": "sha256:48a3d59eb4a4dba205d02cf1745adf9c5d7617327df920fe3022ff5992eb2155"
     },
     "poppler-changedetection": {
       "amd64": [
@@ -258,7 +258,7 @@
         {"package": "uuid-dev=2.41.5-0+deb13u1+dhi4", "sha256": "0f8ef8f51f98c3e0a4c0dd1e14c5967251cc38f2d89c9efb345516ed5c97c252"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:e9c22fc2dade479027d65131100b2306714971f584db1807af310525be014111"
+      "inputs": "sha256:40fe3e4be72334942b1379038d339aff019372b35ab2e2ff2baaa6f5173e53f9"
     },
     "toolchain": {
       "amd64": [
@@ -287,7 +287,7 @@
         {"package": "libctf-nobfd0=2.44-3+deb13u0+dhi10", "sha256": "674330c92b78d677717c8a81c69dd4f28eb66e9042dcf94f65b4aeac48bbfc28"},
         {"package": "libctf0=2.44-3+deb13u0+dhi10", "sha256": "28cc92e20cddf7d4d7241aac14bd919c4ba479dc2b639611f6b8f3b92d237086"},
         {"package": "libcurl4t64=8.14.1-2+deb13u7+dhi4", "sha256": "e6d1798d6abfa7206165b071ea670382f0db63228e826d38fb83ba2f678e7688"},
-        {"package": "liberror-perl=0.17030-1+deb13u0+dhi1", "sha256": "a09a42e36fdf5a4e774ae0743ac2c3dd53088618567ef6759ea6c93233425bd7"},
+        {"package": "liberror-perl=0.17030-1+deb13u0+dhi2", "sha256": "e473a92ff161d64a63a295999673c415333bdc18fb87410ad34017f7597c9731"},
         {"package": "libgcc-14-dev=14.2.0-19+deb13u0+dhi9", "sha256": "74e972fe869127fc2041721314048657b912a46f781f0e5f5df67c7424746b6f"},
         {"package": "libgnutls30t64=3.8.9-3+deb13u4+dhi3", "sha256": "005a2cc2bafed87dbdbe43f8e5600bbe1a850f3d7c9ea4e8995cda63ce063a82"},
         {"package": "libgomp1=14.2.0-19+deb13u0+dhi9", "sha256": "0306c32bc051dde168f01ebe6d2b481ff2fc4be643fbe2840771d96e9f57502b"},
@@ -309,7 +309,7 @@
         {"package": "libnghttp2-14=1.64.0-1.1+deb13u2+dhi1", "sha256": "69f5594321f02b2a48e1f9bb43d1dfedcc508cf66f85337e7773dbdccdd31500"},
         {"package": "libnghttp3-9=1.8.0-1+deb13u0+dhi1", "sha256": "167abce08aaa5c9abd4da1d88f0c8031b7bdf24f0b80f002defd1d340fd850a0"},
         {"package": "libp11-kit0=0.25.5-3+deb13u0+dhi1", "sha256": "57562c251180d12b764ae01a754e9ddaffd92c3b52f9378832f925fd434d2704"},
-        {"package": "libperl5.40=5.40.1-6+deb13u1+dhi5", "sha256": "a593dbbb9fdffd1f5d5308144a6413c778350ac2bb67d809b0d19d769ecf3fef"},
+        {"package": "libperl5.40=5.40.1-6+deb13u1+dhi6", "sha256": "4130dd1450c321bed70c950eaae56a435ac1f444c7d18043f810bfbf2d1af788"},
         {"package": "libpkgconf3=1.8.1-4+deb13u0+dhi1", "sha256": "def3e6c40fd21748319b337ba22dd757186a7044051c64cd3830a9a15a230efc"},
         {"package": "libpsl5t64=0.21.2-1.1+deb13u0+dhi1", "sha256": "a056187fc7c38dde7bb45f9fb768f62b0e14e816e252d1c409acfeaab862a3d5"},
         {"package": "libquadmath0=14.2.0-19+deb13u0+dhi9", "sha256": "0cd510fbe5287b50385c3f0158db406136426b49a753f2cf4c511ef92b908fdf"},
@@ -324,8 +324,9 @@
         {"package": "libubsan1=14.2.0-19+deb13u0+dhi9", "sha256": "211ef90238c2b82e3362b10ffd70926bb0f65758fc78719dff89285239554cc6"},
         {"package": "libunistring5=1.3-2+deb13u0+dhi1", "sha256": "656d5a791d433cd5c371e57c14a2734416b148e27053a2ea31a3a87c63324126"},
         {"package": "make=4.4.1-2+deb13u0+dhi1", "sha256": "e8d472275c2bb38314c4e2eb18e82c0dbfdd57573a4a28bf3bcedf2137a5b8b0"},
-        {"package": "perl-modules-5.40=5.40.1-6+deb13u1+dhi5", "sha256": "ce85e90f7ce13d184ab45258c52f72da46dff5a26e235bc0cae62db8a9f5086c"},
-        {"package": "perl=5.40.1-6+deb13u1+dhi5", "sha256": "19012bfdb800b057f9431299bc9f420bf2c79784bb74145ecb0cf4ff635af19a"},
+        {"package": "perl-base=5.40.1-6+deb13u1+dhi6", "sha256": "51f506690a7b7afde00bfdea6e1da1416a9c4c5e7cff1d99a2b70ba99b12b3fa"},
+        {"package": "perl-modules-5.40=5.40.1-6+deb13u1+dhi6", "sha256": "0593814f0a3083bf6f01c5a0434abe43592c3c0019773422c1862d58f117290a"},
+        {"package": "perl=5.40.1-6+deb13u1+dhi6", "sha256": "e75a0c2359c291318036a8a9cf2052b5fa3ea4b0bf7a84f8dc8ac9f303bf2b92"},
         {"package": "pkgconf-bin=1.8.1-4+deb13u0+dhi1", "sha256": "ea64e7c11d0e38f2a7a5c028f527a06ccb92f1debc133aa4cd9e852b41bdf11c"},
         {"package": "pkgconf=1.8.1-4+deb13u0+dhi1", "sha256": "ab3fe6a4a00e0d911c9e2dc43c3e062ab43e53caae17c1f2fe84e97aec471ccc"}
       ],
@@ -355,7 +356,7 @@
         {"package": "libctf-nobfd0=2.44-3+deb13u0+dhi10", "sha256": "75fcf8602472f0d0db0f4be79a7a41252c51df74797c42d6ad6302e9df1418b9"},
         {"package": "libctf0=2.44-3+deb13u0+dhi10", "sha256": "ddf32d2ee658f302174c80affd8346fd3e5d88ecfdcaf68a7ffcc90ef3762e59"},
         {"package": "libcurl4t64=8.14.1-2+deb13u7+dhi4", "sha256": "a4dba58b0ab00de99cc19d027255022a6f7623e7ccc24574d6f99892b6e34b2b"},
-        {"package": "liberror-perl=0.17030-1+deb13u0+dhi1", "sha256": "a09a42e36fdf5a4e774ae0743ac2c3dd53088618567ef6759ea6c93233425bd7"},
+        {"package": "liberror-perl=0.17030-1+deb13u0+dhi2", "sha256": "e473a92ff161d64a63a295999673c415333bdc18fb87410ad34017f7597c9731"},
         {"package": "libgcc-14-dev=14.2.0-19+deb13u0+dhi9", "sha256": "d943ae41a047851768f893a50231df9895a80bbfc6d82c303bb91085d16dd4d8"},
         {"package": "libgnutls30t64=3.8.9-3+deb13u4+dhi3", "sha256": "e5eb116e24cd2416e06372285ce31e3c04ac815e8e280b4ea9f36a1fa5aa8c8a"},
         {"package": "libgomp1=14.2.0-19+deb13u0+dhi9", "sha256": "e81039ffd7c4a5f53b2b30e54207c53d6d3284c96d2c93bc49ebfdad3d3b1e89"},
@@ -377,7 +378,7 @@
         {"package": "libnghttp2-14=1.64.0-1.1+deb13u2+dhi1", "sha256": "48dfacbdaac3589086e9fb883c44b4a2b2da543496173b26e3002d39103bd2bd"},
         {"package": "libnghttp3-9=1.8.0-1+deb13u0+dhi1", "sha256": "5d6d55feef81b86fd97b83f4c4aa001c92a82f36a6122c641b8abf161bc60642"},
         {"package": "libp11-kit0=0.25.5-3+deb13u0+dhi1", "sha256": "e6cfa20f8f0a92a69d5ee511a19cf06477c6110828dc2ae10c6664dd9450196a"},
-        {"package": "libperl5.40=5.40.1-6+deb13u1+dhi5", "sha256": "8325bfe05f9744712b7a2204b581c0510dd24e1b724a204e486955a19de6fc5a"},
+        {"package": "libperl5.40=5.40.1-6+deb13u1+dhi6", "sha256": "9d64a37d11b4c4ff0ce7c7d981812819fb8d45fce2bfb30f146526c813945f0b"},
         {"package": "libpkgconf3=1.8.1-4+deb13u0+dhi1", "sha256": "505dd75abdfd65d8faae0350acf0f14a3281c811eb4ddbb54bc5446583b78996"},
         {"package": "libpsl5t64=0.21.2-1.1+deb13u0+dhi1", "sha256": "cd3f0f162825926573ed82d3b25e9a2bc837708511261e11f4d97ca84534da2f"},
         {"package": "librtmp1=2.4+20151223.gitfa8646d.1-2+deb13u0+dhi1", "sha256": "cbc55929f641d77c49e1b80931738659ed1a58a90f85c3d37c4ad5a1e448643c"},
@@ -391,12 +392,13 @@
         {"package": "libubsan1=14.2.0-19+deb13u0+dhi9", "sha256": "1cb4321bcf28f81b5c6a1a6a04819bf91f4c7f315c7644433ed7001b6a393528"},
         {"package": "libunistring5=1.3-2+deb13u0+dhi1", "sha256": "b18a3dfb82b020bfe36a74148a915649f52d0538b075dca8546bc6499330b227"},
         {"package": "make=4.4.1-2+deb13u0+dhi1", "sha256": "ebf4dff5dedf0e77eecc26a5d98be15232f058f237fa0138d32134e47fc5cc36"},
-        {"package": "perl-modules-5.40=5.40.1-6+deb13u1+dhi5", "sha256": "ce85e90f7ce13d184ab45258c52f72da46dff5a26e235bc0cae62db8a9f5086c"},
-        {"package": "perl=5.40.1-6+deb13u1+dhi5", "sha256": "d2e80997e3e1a0b7ff5ff0456ba72be53561462396fe1c703d2c3e754b99ed49"},
+        {"package": "perl-base=5.40.1-6+deb13u1+dhi6", "sha256": "e5a997f77fe0a09f272c941c90f4385658c34de3c1108c4b8328d33e8ddc0b3c"},
+        {"package": "perl-modules-5.40=5.40.1-6+deb13u1+dhi6", "sha256": "0593814f0a3083bf6f01c5a0434abe43592c3c0019773422c1862d58f117290a"},
+        {"package": "perl=5.40.1-6+deb13u1+dhi6", "sha256": "c2ac9509af3a491c185cb999a61180b75f98de06353dedb6d41fdf708320f0c9"},
         {"package": "pkgconf-bin=1.8.1-4+deb13u0+dhi1", "sha256": "413cc7314c183063891eb7c203497e2cd99bde5c59e742be9d531a2197aa37ca"},
         {"package": "pkgconf=1.8.1-4+deb13u0+dhi1", "sha256": "6119a72a67281bd265b24c516ec2ff929625fa8681ef34a1bc00da5485727062"}
       ],
-      "inputs": "sha256:f207957fc3ea3d24f3dbd3eb8a17ae4b783d1f1d5608639513187c74c71056f3"
+      "inputs": "sha256:34910d3b2caa8ae744d1dc4abf6cff11bd618170910f5845b98cc8812da163b2"
     }
   }
 }
