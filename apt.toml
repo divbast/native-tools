@@ -19,14 +19,14 @@
 [index]
 url = "https://dhi.io/deb/debian/main"
 suite = "trixie"
-date = "20261210143156"
+date = "20261217081513"
 
 # The tools every build stage uses: the compilers, binutils, make,
 # pkgconf and git. Every other stage builds FROM this one, so its locked
 # set counts as installed under each of them.
 [[stage]]
 name = "toolchain"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:3c6cffa594029179614d7093a94ddb26feae7ffaad2809a6e2550839ba4560c4"
 kind = "install"
 packages = [
   "binutils=2.44-3+deb13u0+dhi10",
@@ -43,7 +43,7 @@ packages = [
 # libssl-dev. Renovate moves the two in one pull request.
 [[stage]]
 name = "ffmpeg-bazarr"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:3c6cffa594029179614d7093a94ddb26feae7ffaad2809a6e2550839ba4560c4"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -56,7 +56,7 @@ packages = [
 # headers.
 [[stage]]
 name = "ffmpeg-lidarr"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:3c6cffa594029179614d7093a94ddb26feae7ffaad2809a6e2550839ba4560c4"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -70,7 +70,7 @@ packages = [
 # FFmpeg's ffprobe for Sonarr and Radarr: zlib's headers.
 [[stage]]
 name = "ffmpeg-servarr"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:3c6cffa594029179614d7093a94ddb26feae7ffaad2809a6e2550839ba4560c4"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -80,7 +80,7 @@ packages = [
 # MediaInfo: autotools, and zlib's headers.
 [[stage]]
 name = "mediainfo"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:3c6cffa594029179614d7093a94ddb26feae7ffaad2809a6e2550839ba4560c4"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -94,7 +94,7 @@ packages = [
 # autopoint, and PCRE2's and libsepol's headers, for libselinux.
 [[stage]]
 name = "libvips-deps"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:3c6cffa594029179614d7093a94ddb26feae7ffaad2809a6e2550839ba4560c4"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -112,14 +112,14 @@ packages = [
 # counts as installed under this one.
 [[stage]]
 name = "libvips-seerr"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:3c6cffa594029179614d7093a94ddb26feae7ffaad2809a6e2550839ba4560c4"
 kind = "install"
 parent = "libvips-deps"
 packages = [
   "libdeflate-dev=1.23-2+deb13u0+dhi0",
   "libdeflate0=1.23-2+deb13u0+dhi0",
-  "libexpat1-dev=2.9.0-1~deb13u1+dhi5",
-  "libexpat1=2.9.0-1~deb13u1+dhi5",
+  "libexpat1-dev=2.9.0-1~deb13u1+dhi6",
+  "libexpat1=2.9.0-1~deb13u1+dhi6",
   "libffi-dev=3.4.8-2+deb13u0+dhi2",
   "libgio-2.0-dev=2.84.4-3~deb13u5+dhi2",
   "libglib2.0-dev=2.84.4-3~deb13u5+dhi2",
@@ -154,7 +154,7 @@ packages = [
 # and the runtime libraries the carrier ships or the SBOM names.
 [[stage]]
 name = "poppler-changedetection"
-image = "dhi.io/python:3.13.18-debian13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934"
+image = "dhi.io/python:3.13.18-debian13-dev@sha256:3c6cffa594029179614d7093a94ddb26feae7ffaad2809a6e2550839ba4560c4"
 kind = "install"
 parent = "toolchain"
 packages = [
@@ -165,14 +165,14 @@ packages = [
   "libbrotli1=1.1.0-2+deb13u1+dhi2",
   "libbz2-1.0=1.0.8-6+deb13u0+dhi2",
   "libbz2-dev=1.0.8-6+deb13u0+dhi2",
-  "libexpat1-dev=2.9.0-1~deb13u1+dhi5",
-  "libexpat1=2.9.0-1~deb13u1+dhi5",
+  "libexpat1-dev=2.9.0-1~deb13u1+dhi6",
+  "libexpat1=2.9.0-1~deb13u1+dhi6",
   "libfontconfig-dev=2.15.0-2.3+deb13u0+dhi0",
   "libfontconfig1=2.15.0-2.3+deb13u0+dhi0",
   "libfreetype-dev=2.13.3+dfsg-1+deb13u2+dhi0",
   "libfreetype6=2.13.3+dfsg-1+deb13u2+dhi0",
   "libpng-dev=1.6.48-1+deb13u6+dhi0",
   "libpng16-16t64=1.6.48-1+deb13u6+dhi0",
-  "uuid-dev=2.41.5-0+deb13u1+dhi3",
+  "uuid-dev=2.41.5-0+deb13u1+dhi4",
   "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0",
 ]
