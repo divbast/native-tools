@@ -72,8 +72,8 @@ ARG RUNTIME_NODE22=dhi.io/node:22.24.0-debian13@sha256:09dcba4b401fec58f96186be1
 # fills with the sha256 of the tarball RARLAB serves then, since RARLAB
 # publishes none of its own. ADD holds the download to it. The two stay
 # adjacent and in this order.
-ARG UNRAR_VERSION=7.3.2
-ARG UNRAR_SHA256=f61a1160d6e2ebbda2ad353c8e82f62ab4312f97fde23c6c2c982d25e0014f99
+ARG UNRAR_VERSION=7.3.3
+ARG UNRAR_SHA256=d4221a218c58be33154e0aba4249b6f5eb022e9f72fa7ba3d61906f63be8c970
 # FFmpeg's source, a release tag and the commit it names: Renovate moves
 # the two in one PR, from FFmpeg's release tags, and its regex needs them
 # adjacent and in this order. The ffmpeg stage fetches the commit and
