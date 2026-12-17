@@ -63,7 +63,7 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:3c6cffa59402917961
 ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:9e246d92eff95642657f806185e04cf2d64ce7d98380064b126fc7c393bf9ea6
 ARG RUNTIME_PYTHON315=dhi.io/python:3.15.3-debian13@sha256:8e0c35bbf82b14d88065b8d5e3483a0a0e99bfaf399e04e43880e92d665f773b
 ARG RUNTIME_ASPNETCORE=dhi.io/aspnetcore:10.0.15-debian13@sha256:7cc359c86b1760f3bdb6e40df188ac62d5b403527fa5a826438d102bf5d5ca01
-ARG RUNTIME_NODE22=dhi.io/node:22.24.0-debian13@sha256:09dcba4b401fec58f96186be123429b8cd7fd2b6ce8173a514d61fb74dbdcb98
+ARG RUNTIME_NODE22=dhi.io/node:22.24.0-debian13@sha256:f7e9f7a71867ae07d40249ac303aa6950945ba61efb4d8a89c4c99d047dfb440
 
 # unrar's source, as RARLAB names its tarball, which is a counter, not
 # unrar's version: the version is in the source's version.hpp. Renovate
