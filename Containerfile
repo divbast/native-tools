@@ -62,7 +62,7 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:556023ae2435e7bbe6
 # moves each within its release, which moves here with its consumers'.
 ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:30ea529ae5d089d37779fc6102498dcfb99496a044df877e273f858642afd44f
 ARG RUNTIME_PYTHON315=dhi.io/python:3.15.3-debian13@sha256:a16afd4de484fae29fbe9aa4f36631fcde437375cc893d29d9d6276a011634fe
-ARG RUNTIME_ASPNETCORE=dhi.io/aspnetcore:10.0.15-debian13@sha256:7cc359c86b1760f3bdb6e40df188ac62d5b403527fa5a826438d102bf5d5ca01
+ARG RUNTIME_ASPNETCORE=dhi.io/aspnetcore:10.0.16-debian13@sha256:05c6deeab33c61874fc2797ad447ebb75a1e77729ef194ebb81d57bf0d7cd26c
 ARG RUNTIME_NODE22=dhi.io/node:22.24.0-debian13@sha256:f7e9f7a71867ae07d40249ac303aa6950945ba61efb4d8a89c4c99d047dfb440
 
 # unrar's source, as RARLAB names its tarball, which is a counter, not
