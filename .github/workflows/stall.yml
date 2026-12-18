@@ -22,7 +22,7 @@ permissions: {}
 # it.
 env:
   # renovate: datasource=github-releases depName=jdx/mise
-  MISE_VERSION: 2026.12.8
+  MISE_VERSION: 2026.12.9
 
 # One run at a time; a second has nothing to add to the first.
 concurrency:
@@ -32,7 +32,7 @@ concurrency:
 jobs:
   stall:
     name: stall
-    uses: divbast/ci/.github/workflows/stall.yml@0a4dce22208d0b79c1737adb6cbc4b080977746c # v7.10.0
+    uses: divbast/ci/.github/workflows/stall.yml@4efea34a1ac3dc4e22ebf47c66bfc051e264a305 # v7.13.0
     with:
       checks: '["open","stuck","renovate","lookups","starved","flaky"]'
     # Everything stall.yml's job asks for, since a called job gets no more
@@ -78,7 +78,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.variants.outputs.publish) }}
-    uses: divbast/ci/.github/workflows/stall.yml@0a4dce22208d0b79c1737adb6cbc4b080977746c # v7.10.0
+    uses: divbast/ci/.github/workflows/stall.yml@4efea34a1ac3dc4e22ebf47c66bfc051e264a305 # v7.13.0
     with:
       checks: '["slots"]'
       published: ghcr.io/divbast/${{ matrix.package }}:${{ matrix.tag }}
