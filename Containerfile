@@ -122,8 +122,8 @@ ARG NINJA_COMMIT=3441b633c2fe2c494e958780ba0f4227b1327634
 # one PR, from CMake's release tags, and its regex needs the two adjacent
 # and in this order. Its stage fetches the commit and checks the tag still
 # names it.
-ARG CMAKE_VERSION=v4.5.1
-ARG CMAKE_COMMIT=2803b0fd98c2b0e000d36ef834cf5c2d4992e653
+ARG CMAKE_VERSION=v4.5.2
+ARG CMAKE_COMMIT=0bca5ed0ddac81c0201c8ff9979e495cf16c7ca0
 # MediaInfo's sources: ZenLib, MediaInfoLib and the MediaInfo command line,
 # each a release tag and the commit it names. Renovate moves the three in
 # one PR, from each repository's release tags, and its regexes need each
