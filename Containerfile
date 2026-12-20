@@ -129,12 +129,12 @@ ARG CMAKE_COMMIT=2803b0fd98c2b0e000d36ef834cf5c2d4992e653
 # one PR, from each repository's release tags, and its regexes need each
 # pair adjacent and in this order. The mediainfo stage fetches each commit
 # and checks its tag still names it.
-ARG ZENLIB_VERSION=v0.4.41
-ARG ZENLIB_COMMIT=894980d3ecbc843d6ac685493f8f2ed5c2b6864c
-ARG MEDIAINFOLIB_VERSION=v26.10
-ARG MEDIAINFOLIB_COMMIT=153ad67a62172534b401e9d9a5752dc759fff77b
-ARG MEDIAINFO_VERSION=v26.10
-ARG MEDIAINFO_COMMIT=f057dd3649bc8692a83863b67770e22c9b9dd81a
+ARG ZENLIB_VERSION=v0.4.42
+ARG ZENLIB_COMMIT=33c466e2b69b3c076dd0a1a100c8a27b948c5459
+ARG MEDIAINFOLIB_VERSION=v26.12
+ARG MEDIAINFOLIB_COMMIT=063ffc875380424b894f5cc6d2781432a43c0113
+ARG MEDIAINFO_VERSION=v26.12
+ARG MEDIAINFO_COMMIT=ca59afe6e6abdacae9acf5c9ba01463eb8eee0b4
 # The libraries libvips links that DHI's repository has no package of:
 # libexif, cgif, lovell's libimagequant and libheif; those whose DHI
 # package has no static archive: Google's highway, and util-linux, whose
