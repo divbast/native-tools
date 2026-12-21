@@ -110,8 +110,8 @@ ARG OPENUR_CODEC_TAG_SHA256=2cc3bcc8e5dfe6da24eecb6b31e6dd2e68e02714e77fcecd46d0
 # Renovate moves each pair in one PR, from each project's release tags,
 # and its regexes need each pair adjacent and in this order. Their stages
 # fetch each commit and check its tag still names it.
-ARG MESON_VERSION=1.12.1
-ARG MESON_COMMIT=70598bb7825f0f804fb31ec2795de5e79e7692a0
+ARG MESON_VERSION=1.13.0
+ARG MESON_COMMIT=1708723ba3cfac007e2bbd8220142225b6abea17
 ARG NINJA_VERSION=v1.13.2
 ARG NINJA_COMMIT=3441b633c2fe2c494e958780ba0f4227b1327634
 # CMake, the build system libheif's and poppler's builds are written for:
