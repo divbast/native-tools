@@ -50,7 +50,7 @@
 # writing each SBOM. Every consumer's runtime is DHI's Debian 13 too, so a
 # tool built here links against the glibc and libraries they ship. By tag
 # and digest; Renovate moves it, within 3.13.
-ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:18f6171c15cd8c20ee977114a210b65d699485d62f5b63961a96b8f8f44bd647
+ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:606e3c2095d6417f26950e0a49018cec55506c822215f90db5bfae126e81ae55
 # The runtime of each image that copies a tool from here, the newest of
 # each consumer's: Bazarr's Python 3.13, SABnzbd's and Calibre's Python
 # 3.15, the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on, and the
@@ -60,8 +60,8 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:18f6171c15cd8c20ee
 # runtime-*, which only the check-elf stage may read, are in no variant's
 # recipe: a runtime bump reruns the checks and publishes nothing. Renovate
 # moves each within its release, which moves here with its consumers'.
-ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:dd7871e56817ec948b89d0edaaf07baefa25dfa81d234552dc59f8b49dec9151
-ARG RUNTIME_PYTHON315=dhi.io/python:3.15.3-debian13@sha256:cc989e300600ba9c13b0f218b7caf0df422fff887fbc050071f392abfed90dbb
+ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:07db06c0349a9a7fc17d10604d3fe63f8f2cc3e8ea8fa16e1d1d6dd78d5f9d88
+ARG RUNTIME_PYTHON315=dhi.io/python:3.15.3-debian13@sha256:e773cd54c69b04352536ab3f680b664a6976d396eb72f3950982124a4421399a
 ARG RUNTIME_ASPNETCORE=dhi.io/aspnetcore:10.0.16-debian13@sha256:e6e78047cc75887e73e2bf5f46be890244da32f93fff9c5f6bb2afe459f49fd0
 ARG RUNTIME_NODE22=dhi.io/node:22.24.0-debian13@sha256:f7e9f7a71867ae07d40249ac303aa6950945ba61efb4d8a89c4c99d047dfb440
 
