@@ -129,12 +129,12 @@ ARG CMAKE_COMMIT=0bca5ed0ddac81c0201c8ff9979e495cf16c7ca0
 # one PR, from each repository's release tags, and its regexes need each
 # pair adjacent and in this order. The mediainfo stage fetches each commit
 # and checks its tag still names it.
-ARG ZENLIB_VERSION=v0.4.41
-ARG ZENLIB_COMMIT=894980d3ecbc843d6ac685493f8f2ed5c2b6864c
-ARG MEDIAINFOLIB_VERSION=v26.10
-ARG MEDIAINFOLIB_COMMIT=153ad67a62172534b401e9d9a5752dc759fff77b
-ARG MEDIAINFO_VERSION=v26.10
-ARG MEDIAINFO_COMMIT=f057dd3649bc8692a83863b67770e22c9b9dd81a
+ARG ZENLIB_VERSION=v0.4.42
+ARG ZENLIB_COMMIT=33c466e2b69b3c076dd0a1a100c8a27b948c5459
+ARG MEDIAINFOLIB_VERSION=v26.12
+ARG MEDIAINFOLIB_COMMIT=063ffc875380424b894f5cc6d2781432a43c0113
+ARG MEDIAINFO_VERSION=v26.12
+ARG MEDIAINFO_COMMIT=ca59afe6e6abdacae9acf5c9ba01463eb8eee0b4
 # The libraries libvips links that DHI's repository has no package of:
 # libexif, cgif, lovell's libimagequant and libheif; those whose DHI
 # package has no static archive: Google's highway, and util-linux, whose
@@ -876,20 +876,22 @@ RUN --network=none autoreconf -fi \
     && make -j"$(nproc)"
 # MediaInfoLib, shared for knowit and static for the program, with ZenLib
 # in it. No libcurl, so no URLs, since Bazarr reads only local files; no
-# libmms and no graphviz, so nothing is loaded at run time; and its own
-# copies of tinyxml2 and of the hash and AES routines. configure's report
-# of what it uses must be exactly that, or the build fails: a new
-# MediaInfoLib that took a library from the toolchain would need it at run
-# time. Full RELRO, as check-elf requires of every ELF file.
+# libmms and no graphviz, so nothing is loaded at run time; and no Brotli,
+# which only the Exif and XMP of some JPEG XL images need. Of what
+# configure reports it uses, all but what is off ("no") or MediaInfoLib's
+# own ("internal") must be exactly ZenLib and the system's zlib, or the
+# build fails: a new MediaInfoLib that took a library from the toolchain
+# would need it at run time. Full RELRO, as check-elf requires of every
+# ELF file.
 WORKDIR /src/MediaInfoLib/Project/GNU/Library
 RUN --network=none autoreconf -fi \
     && ./configure --enable-shared --enable-static --enable-staticlibs \
-        --without-libcurl --without-libmms --without-graphviz \
+        --without-libcurl --without-libmms --without-graphviz --without-brotli \
         LDFLAGS="-Wl,-z,relro,-z,now" \
         | tee /tmp/configure.log \
-    && printf '%s\n' 'ZenLib=builtin (static)' graphviz=no libcurl=no libmms=no zlib=system \
-        aes=internal md5=internal sha1=internal sha2=internal hmac=internal tinyxml2=internal >/tmp/uses \
-    && sed -n 's/^  Using \([^?]*\)? *\(.*\)$/\1=\2/p' /tmp/configure.log | diff -u /tmp/uses - \
+    && printf '%s\n' 'ZenLib=builtin (static)' zlib=system >/tmp/uses \
+    && sed -n 's/^  Using \([^?]*\)? *\(.*\)$/\1=\2/p' /tmp/configure.log \
+        | grep -vE '=(no|internal)$' | diff -u /tmp/uses - \
     && make -j"$(nproc)"
 # The program, with MediaInfoLib and ZenLib in it, as a PIE with full
 # RELRO.
@@ -899,7 +901,8 @@ RUN --network=none autoreconf -fi \
         CXXFLAGS="${CXXFLAGS} -fPIE" LDFLAGS="-pie -Wl,-z,relro,-z,now" \
         | tee /tmp/configure.log \
     && printf '%s\n' 'libzen=builtin (static)' 'libmediainfo=builtin (static)' >/tmp/uses \
-    && sed -n 's/^  Using \([^?]*\)? *\(.*\)$/\1=\2/p' /tmp/configure.log | diff -u /tmp/uses - \
+    && sed -n 's/^  Using \([^?]*\)? *\(.*\)$/\1=\2/p' /tmp/configure.log \
+        | grep -vE '=(no|internal)$' | diff -u /tmp/uses - \
     && make -j"$(nproc)"
 # The program and the library, stripped, the library under its soname
 # alone, which knowit loads it by; and each project's licence. Neither may
@@ -992,9 +995,6 @@ bundled = {
     "sha1-gladman": (f"{THIRDPARTY}/sha1-gladman", ["sha1.h"], "Copyright (c) 1998-2010, Brian Gladman", named("not named; the terms are in sha1-gladman/sha1.h"), None),
     "sha2-gladman": (f"{THIRDPARTY}/sha2-gladman", ["sha2.h"], "Copyright (c) 1998-2010, Brian Gladman", named("not named; the terms are in sha2-gladman/sha2.h"), None),
     "tfsxml": (f"{THIRDPARTY}/tfsxml", ["tfsxml.h"], "(MIT License)", spdx("MIT"), None),
-    "tinyxml2": (f"{THIRDPARTY}/tinyxml2", ["tinyxml2.h"], "This notice may not be removed or altered", spdx("Zlib"),
-                 ("tinyxml2.h", r"#define TINYXML2_MAJOR_VERSION (\d+)\n#define TINYXML2_MINOR_VERSION (\d+)\n#define TINYXML2_PATCH_VERSION (\d+)",
-                  lambda m: ".".join(m.groups()))),
     "int128": ("/src/ZenLib/Source/ZenLib", ["int128u.h", "int128s.h"], "Copyright (C) 2005, Jan Ringos", spdx("Zlib"),
                ("int128u.h", r"Version: ([0-9.]+)", lambda m: m[1])),
 }
@@ -1005,7 +1005,6 @@ bundled = {
 # a component with neither a purl nor a cpe.
 upstream = {
     "fmt": ("base.h", "fmtlib/fmt"),
-    "tinyxml2": ("tinyxml2.cpp", "leethomason/tinyxml2"),
 }
 found = {entry.name for entry in os.scandir(THIRDPARTY) if entry.is_dir()}
 expected = {os.path.basename(d) for d, *_ in bundled.values() if d.startswith(THIRDPARTY)}
