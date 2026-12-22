@@ -474,8 +474,10 @@ Each build includes what its app uses and leaves out the rest:
   not position-independent code on amd64. Outside `/lib` it needs only
   zlib and the C and C++ runtimes, from the runtime.
 - **mediainfo:latest** is built without libcurl, so it reads local files
-  only and takes no URL, and without libmms and graphviz. Nothing is
-  loaded at run time, and its build fails if either file imports `dlopen`.
+  only and takes no URL, and without libmms and graphviz. It is also
+  built without Brotli, so it does not read Exif or XMP metadata that a
+  JPEG XL image holds Brotli-compressed. Nothing is loaded at run time,
+  and its build fails if either file imports `dlopen`.
 
 ## Adding a variant
 
