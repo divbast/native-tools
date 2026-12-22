@@ -48,7 +48,7 @@ permissions: {}
 # moves it.
 env:
   # renovate: datasource=github-releases depName=jdx/mise
-  MISE_VERSION: 2026.12.14
+  MISE_VERSION: 2026.12.15
 
 # GitHub keeps one pending run per group, and a newer one replaces it. The
 # event in the group stops a push run replacing a pending daily or button
@@ -65,7 +65,7 @@ defaults:
 jobs:
   lint:
     name: lint
-    uses: divbast/ci/.github/workflows/lint.yml@9405e64dbd426ffbfe3f252267f7c5cb50d24ada # v9.7.0
+    uses: divbast/ci/.github/workflows/lint.yml@9f13b5584b68dd2659d90c99da256e7d0353997e # v9.9.0
     permissions:
       contents: read
 
@@ -263,7 +263,7 @@ jobs:
     name: merge-queue
     needs: [required]
     if: always() && github.event_name == 'merge_group' && needs.required.result == 'failure'
-    uses: divbast/ci/.github/workflows/merge-queue.yml@9405e64dbd426ffbfe3f252267f7c5cb50d24ada # v9.7.0
+    uses: divbast/ci/.github/workflows/merge-queue.yml@9f13b5584b68dd2659d90c99da256e7d0353997e # v9.9.0
     permissions:
       statuses: write # set the failing status on the pull request's head commit
       pull-requests: read # read that commit from the pull request number
