@@ -5,18 +5,14 @@
       "amd64": [
         {"package": "libssl-dev=3.5.10-1~deb13u1+dhi1", "sha256": "08de17d78ee8e3046c89710a9c496bef8532f8b7e64dd49c3ceb0bf7134a626b"},
         {"package": "libssl3t64=3.5.10-1~deb13u1+dhi1", "sha256": "93dae5fd61d37727862258e848e13e893165d1f1757a2e48c1a4a0054753ae18"},
-        {"package": "openssl-provider-legacy=3.5.10-1~deb13u1+dhi1", "sha256": "5868f48de7f228a54e6144a276b183fac6fe5a188c553d9ebc4eeb94c95e76fc"},
-        {"package": "openssl=3.5.10-1~deb13u1+dhi1", "sha256": "fbe4930363f127ec73d4fafd14a8bff3814eb082bf7b19fd5acb465129bb67e1"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "6d88021d01df3fccd4d0c594e383275a8432d764c6cf695c1206484becb0662e"}
       ],
       "arm64": [
         {"package": "libssl-dev=3.5.10-1~deb13u1+dhi1", "sha256": "1292f8629de36d75f38f03fae6c09097842bec9b8ed33e74cc25a2218a62ce81"},
         {"package": "libssl3t64=3.5.10-1~deb13u1+dhi1", "sha256": "dca962d3725c4b0b968b79167ad3a1d3b0f5f8ac52d877f97f038da8603b008a"},
-        {"package": "openssl-provider-legacy=3.5.10-1~deb13u1+dhi1", "sha256": "3b213d8e81a40d74737671f06b0c74e9c20b08a7dc694a347b64499a8d33c627"},
-        {"package": "openssl=3.5.10-1~deb13u1+dhi1", "sha256": "c40e8d574fc7e850df00872086d85992d408541f7d36d59d08792634f9212dd4"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:c2459aa831730fe16c52ac0639d3ed6f322b39467c781db0d07d26ce824fc685"
+      "inputs": "sha256:0836b45a1c800dc3baf7f9772c89a80d944339270468ca1e6438f8666bdc06db"
     },
     "ffmpeg-lidarr": {
       "amd64": [
@@ -45,7 +41,7 @@
         {"package": "libvorbisfile3=1.3.7-3+deb13u0+dhi0", "sha256": "138eaa615de2ae8a0988ccb6737264005b6941a11b115cd3754dcd9fe1212e9c"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:1e7841516cd2d2171f25bf3bac1d0e4ed5a42dbc5941156d722e543044a1cef0"
+      "inputs": "sha256:ac433243708e279a48846e0969bd43a5fb320014ab7a742b4897461643eb1033"
     },
     "ffmpeg-servarr": {
       "amd64": [
@@ -54,7 +50,7 @@
       "arm64": [
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:281e1d96bcbc02ac72cde2ae5e61dc1d4acf63e014cca2507b25cd35347bd7c9"
+      "inputs": "sha256:fc39c1670b58fcc52095a3bb873ad7856b6f989becb8a48936ca8e193b8db1df"
     },
     "libvips-deps": {
       "amd64": [
@@ -93,7 +89,7 @@
         {"package": "m4=1.4.19-8+deb13u0+dhi2", "sha256": "8ecaacdd778776bd0eb454e11fea25f0c6defba337243c51d252a2b325295df3"},
         {"package": "xz-utils=5.8.1-1+deb13u2+dhi0", "sha256": "3bc531e5bf6c9884dcaf29916538c71821202fdb12f234eda992cd077719c9db"}
       ],
-      "inputs": "sha256:2f5ab5137b2bc537dd00518e2586cb296c994ab1863eef95009112b291f7389d"
+      "inputs": "sha256:c9a05ca9fcff766960cd0c0475fd89d5c7ee20933cbf0e422b74bc8f5d358234"
     },
     "libvips-seerr": {
       "amd64": [
@@ -196,7 +192,7 @@
         {"package": "uuid-dev=2.41.5-0+deb13u1+dhi5", "sha256": "158031403d9f1012762478951272d9a511e096d00d89a76cd0b11e80396f3441"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:ff762ec506407c8cb026f1d2acba6db13f52c0ece9006daf1f72190dccdeda23"
+      "inputs": "sha256:ad5363308f3b7329b1b025b9508226d7665b7f4243de1be3c88f8487af62280c"
     },
     "mediainfo": {
       "amd64": [
@@ -221,7 +217,7 @@
         {"package": "m4=1.4.19-8+deb13u0+dhi2", "sha256": "8ecaacdd778776bd0eb454e11fea25f0c6defba337243c51d252a2b325295df3"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:47216379b98af2c10ea80b00f9c05cb990666713b06bec265cc3b36442634fe3"
+      "inputs": "sha256:457535b4dac281251d4c4dcb1becb5c325caf553833b39de6912ce37f0b66ded"
     },
     "poppler-changedetection": {
       "amd64": [
@@ -262,7 +258,7 @@
         {"package": "uuid-dev=2.41.5-0+deb13u1+dhi5", "sha256": "158031403d9f1012762478951272d9a511e096d00d89a76cd0b11e80396f3441"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:e8b3bcfa83ddc2fbf2f4458c2f1d7be9be4f134533e6c44d1dbf5500beff15c0"
+      "inputs": "sha256:6273e69ce0db17ce98ecac005bab7c8b5545bc45ab47515eb052c86cacf5254b"
     },
     "toolchain": {
       "amd64": [
@@ -400,7 +396,7 @@
         {"package": "pkgconf-bin=1.8.1-4+deb13u0+dhi1", "sha256": "413cc7314c183063891eb7c203497e2cd99bde5c59e742be9d531a2197aa37ca"},
         {"package": "pkgconf=1.8.1-4+deb13u0+dhi1", "sha256": "6119a72a67281bd265b24c516ec2ff929625fa8681ef34a1bc00da5485727062"}
       ],
-      "inputs": "sha256:9db70464c2db69890faf0c36893ceaad228aa140b5fe72b194db40c5c670c25d"
+      "inputs": "sha256:f748f3c319a9443518a3b7f7b37629541da07931d7e439921fe9ba89cc5d9cdc"
     }
   }
 }
