@@ -50,7 +50,7 @@
 # writing each SBOM. Every consumer's runtime is DHI's Debian 13 too, so a
 # tool built here links against the glibc and libraries they ship. By tag
 # and digest; Renovate moves it, within 3.13.
-ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:66966cf1b9f1e2fd118db4e06b6c3d5ee8e2960bbd9fb1ca36c2ee05ababf021
+ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:a34cf9f9a588f149a827a0549ebd67f210ae6905f68d23774ec453e82bb8024b
 # The runtime of each image that copies a tool from here, the newest of
 # each consumer's: Bazarr's Python 3.13, SABnzbd's and Calibre's Python
 # 3.15, the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on, and the
@@ -60,10 +60,10 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:66966cf1b9f1e2fd11
 # runtime-*, which only the check-elf stage may read, are in no variant's
 # recipe: a runtime bump reruns the checks and publishes nothing. Renovate
 # moves each within its release, which moves here with its consumers'.
-ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:1db02ecb18e410dfac861f8d9bf0da4eda4046d380858da2dac935963246b32f
-ARG RUNTIME_PYTHON315=dhi.io/python:3.15.3-debian13@sha256:360b5dc8dd067307ccf90d0f7c3c5e33b511cedc217702fdbd3c5358b51bacc4
-ARG RUNTIME_ASPNETCORE=dhi.io/aspnetcore:10.0.16-debian13@sha256:e6e78047cc75887e73e2bf5f46be890244da32f93fff9c5f6bb2afe459f49fd0
-ARG RUNTIME_NODE22=dhi.io/node:22.24.0-debian13@sha256:f7e9f7a71867ae07d40249ac303aa6950945ba61efb4d8a89c4c99d047dfb440
+ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:e693f2820c32e1e6f253c265df176531e5a71925ebe72a9ce71d169520b4f9dd
+ARG RUNTIME_PYTHON315=dhi.io/python:3.15.3-debian13@sha256:af0b72322de119398e4669a555094d7a41ff3e2a362cc7f4a61135ee881e4d3d
+ARG RUNTIME_ASPNETCORE=dhi.io/aspnetcore:10.0.16-debian13@sha256:f013e6c84f7ce6bea09b09dd0fa4b56a2b9ecaa8b73ca04cebf1330a9be104fc
+ARG RUNTIME_NODE22=dhi.io/node:22.24.0-debian13@sha256:2ac174d23a1a3a804c2f1dd82ef87a291259f4162a584346d2c436f73960c05f
 
 # unrar's source, as RARLAB names its tarball, which is a counter, not
 # unrar's version: the version is in the source's version.hpp. Renovate
