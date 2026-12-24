@@ -32,7 +32,7 @@ concurrency:
 jobs:
   stall:
     name: stall
-    uses: divbast/ci/.github/workflows/stall.yml@b4e771a944d314f35ba8020c846c0f6b43a5588b # v9.21.0
+    uses: divbast/ci/.github/workflows/stall.yml@14f14b8fd9a662eb03079f11cfe99b177280909a # v9.22.0
     with:
       checks: '["open","stuck","renovate","lookups","flaky"]'
     # Everything stall.yml's job asks for, since a called job gets no more
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: ${{ env.MISE_VERSION }}
           install_args: core:go
@@ -78,7 +78,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.variants.outputs.publish) }}
-    uses: divbast/ci/.github/workflows/stall.yml@b4e771a944d314f35ba8020c846c0f6b43a5588b # v9.21.0
+    uses: divbast/ci/.github/workflows/stall.yml@14f14b8fd9a662eb03079f11cfe99b177280909a # v9.22.0
     with:
       checks: '["slots"]'
       published: ghcr.io/divbast/${{ matrix.package }}:${{ matrix.tag }}
