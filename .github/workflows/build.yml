@@ -65,7 +65,7 @@ defaults:
 jobs:
   lint:
     name: lint
-    uses: divbast/ci/.github/workflows/lint.yml@14f14b8fd9a662eb03079f11cfe99b177280909a # v9.22.0
+    uses: divbast/ci/.github/workflows/lint.yml@bcfc45d1f81165743d594823144ef87d08d3b41e # v9.24.0
     permissions:
       contents: read
 
@@ -263,7 +263,7 @@ jobs:
     name: merge-queue
     needs: [required]
     if: always() && github.event_name == 'merge_group' && needs.required.result == 'failure'
-    uses: divbast/ci/.github/workflows/merge-queue.yml@14f14b8fd9a662eb03079f11cfe99b177280909a # v9.22.0
+    uses: divbast/ci/.github/workflows/merge-queue.yml@bcfc45d1f81165743d594823144ef87d08d3b41e # v9.24.0
     permissions:
       statuses: write # set the failing status on the pull request's head commit
       pull-requests: read # read that commit from the pull request number
