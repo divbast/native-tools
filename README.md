@@ -257,7 +257,8 @@ nothing. A manual run of `build` publishes every variant at once.
 A variant that is to publish goes through these steps, in this order:
 
 1. Both architectures are pushed, each to its own tag.
-2. The index is made from them as `:<tag>-staging`, a tag no app reads.
+2. The index is made from them as `:<tag>-staging`, a tag no app reads, with
+   three tries.
 3. `build.yml` attests the index's digest.
 4. The index's bytes are fetched anonymously by digest, checked against
    that digest, and verified with `gh attestation verify` as an app's CI
