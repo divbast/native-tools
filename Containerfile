@@ -85,8 +85,8 @@ ARG FFMPEG_COMMIT=74e4393595cf2b5857f0da925c4e0dd74ea306e5
 # from dav1d's release tags, and its regex needs them adjacent and in this
 # order. The dav1d stage fetches the commit and checks the tag still names
 # it.
-ARG DAV1D_VERSION=1.5.5
-ARG DAV1D_COMMIT=6c7bee685677fd997a431302be4fea8ea4017606
+ARG DAV1D_VERSION=1.6.0
+ARG DAV1D_COMMIT=fea5342874fecce9020b0580073962b1e4999b15
 # The two patches to FFmpeg that ffmpeg-servarr applies, from Openur's
 # ffprobe-static-build, the build of ffprobe that Sonarr and Radarr ship
 # from NuGet: one sets an H.264 or HEVC stream's codec tag to x264 or x265
