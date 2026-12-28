@@ -96,8 +96,8 @@ ARG DAV1D_COMMIT=fea5342874fecce9020b0580073962b1e4999b15
 # this order. The ffmpeg-servarr-patches stage fetches the commit and
 # checks the tag still names it, and the build fails when the commit has no
 # patch for FFmpeg's release FFMPEG_VERSION names.
-ARG OPENUR_VERSION=v9.1.0.534
-ARG OPENUR_COMMIT=1c1daed5370c87bf1819192fdba765c5c788e8cc
+ARG OPENUR_VERSION=v9.1.0.562
+ARG OPENUR_COMMIT=a6a6c5dc99b52d6c4d0f341ea23807a3e2960f9b
 # meson and ninja, the build tools dav1d's, cgif's, libimagequant's,
 # highway's and libvips' builds need, which DHI's repository has no
 # package of: each a release tag and the commit it names. They build
