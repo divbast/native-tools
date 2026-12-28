@@ -302,8 +302,8 @@ file, and these run for each tool:
   dav1d, are fetched by commit in the same way, and each must report the
   release of its tag. Neither is in the carrier. The build also fails
   when Openur's tag no longer names the pinned commit, when Openur has no
-  patch for the pinned FFmpeg's release, when a patch file does not hash
-  to its pinned SHA-256, and when a patch does not apply whole.
+  patch for the pinned FFmpeg's release, and when a patch does not apply
+  whole.
 - **libvips**: what `vips --vips-config` prints, and the loaders and
   savers `vips -l foreign` lists, by class and nickname, must equal
   `variants/libvips-seerr.expect`; on a difference, the build prints the
@@ -427,8 +427,8 @@ Each build includes what its app uses and leaves out the rest:
   this one reads files as that one does: an H.264 or HEVC stream whose
   container gives no codec tag takes `x264` or `x265` when the encoder's
   SEI names it, and a DTS stream flagged ES reports the `DTS-ES` profile.
-  Both are fetched from a pinned commit, each held to its SHA-256, and
-  ship under `/doc/ffmpeg/patches/`. No other variant is patched. On
+  Both are fetched from a pinned commit, and ship under
+  `/doc/ffmpeg/patches/`. No other variant is patched. On
   amd64, FFmpeg and dav1d are built without their x86 assembly, as
   `ffmpeg:bazarr` is.
 - **libvips:seerr** builds the loaders Seerr's image optimiser reads:
