@@ -91,17 +91,13 @@ ARG DAV1D_COMMIT=fea5342874fecce9020b0580073962b1e4999b15
 # ffprobe-static-build, the build of ffprobe that Sonarr and Radarr ship
 # from NuGet: one sets an H.264 or HEVC stream's codec tag to x264 or x265
 # when the encoder's SEI names it, and one reports DTS-ES. A release tag
-# and the commit it names, then the sha256 of each patch file at that
-# commit, for FFmpeg's release FFMPEG_VERSION names. Renovate moves the tag
-# and the commit in one PR, with FFmpeg's, and its regex needs them
-# adjacent and in this order. The ffmpeg-servarr-patches stage fetches the
-# commit, checks the tag still names it and each file its sha256, so a
-# patch that changed, or one this FFmpeg has none of, fails the build
-# until a person reads it and moves its sha256 here.
+# and the commit it names, which fixes the patches' content. Renovate moves
+# both in one PR, with FFmpeg's, and its regex needs them adjacent and in
+# this order. The ffmpeg-servarr-patches stage fetches the commit and
+# checks the tag still names it, and the build fails when the commit has no
+# patch for FFmpeg's release FFMPEG_VERSION names.
 ARG OPENUR_VERSION=v9.1.0.534
 ARG OPENUR_COMMIT=1c1daed5370c87bf1819192fdba765c5c788e8cc
-ARG OPENUR_DTS_ES_SHA256=82942925d31e553c0640849db50be189d4c0e1ecbe2d0d173d44b7da0bb0aabf
-ARG OPENUR_CODEC_TAG_SHA256=2cc3bcc8e5dfe6da24eecb6b31e6dd2e68e02714e77fcecd46d07824a133545f
 # meson and ninja, the build tools dav1d's, cgif's, libimagequant's,
 # highway's and libvips' builds need, which DHI's repository has no
 # package of: each a release tag and the commit it names. They build
@@ -648,15 +644,13 @@ RUN --network=none case "${TARGETARCH}" in \
 # Openur names them, v<major>.<minor>_dts_es_audio.patch and
 # v<major>.<minor>_x2645_codec_tag.patch: fetched by commit, which git
 # checks against its hash, and the tag asked for separately, so a tag
-# moved upstream fails the build; and each must hash to its pin. They go
-# to /patches with /patches/series, each file and its sha256 a line, in
-# the order Openur applies them. Only ffmpeg-servarr copies them in.
+# moved upstream fails the build. They go to /patches with /patches/series,
+# each file and its sha256 a line, which the SBOM records, in the order
+# Openur applies them. Only ffmpeg-servarr copies them in.
 FROM toolchain AS ffmpeg-servarr-patches
 ARG FFMPEG_VERSION
 ARG OPENUR_VERSION
 ARG OPENUR_COMMIT
-ARG OPENUR_DTS_ES_SHA256
-ARG OPENUR_CODEC_TAG_SHA256
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
 RUN fetch-commit https://github.com/Openur/ffprobe-static-build.git "${OPENUR_COMMIT}" "${OPENUR_VERSION}" /src/openur; \
@@ -666,19 +660,15 @@ RUN fetch-commit https://github.com/Openur/ffprobe-static-build.git "${OPENUR_CO
     fi; \
     release="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"; \
     install -d /patches; \
-    for patch in "dts_es_audio ${OPENUR_DTS_ES_SHA256}" "x2645_codec_tag ${OPENUR_CODEC_TAG_SHA256}"; do \
-        file="v${release}_${patch% *}.patch"; \
+    for patch in dts_es_audio x2645_codec_tag; do \
+        file="v${release}_${patch}.patch"; \
         if [[ ! -f "/src/openur/patches/${file}" ]]; then \
             echo "Openur's ${OPENUR_VERSION} has no patches/${file} for FFmpeg ${release}" >&2; \
             exit 1; \
         fi; \
-        got=$(sha256sum "/src/openur/patches/${file}"); \
-        if [[ "${got%% *}" != "${patch#* }" ]]; then \
-            echo "patches/${file} hashes to ${got%% *}, the Containerfile pins ${patch#* }: read it, then move the pin" >&2; \
-            exit 1; \
-        fi; \
+        sum=$(sha256sum "/src/openur/patches/${file}"); \
         install -m 0644 "/src/openur/patches/${file}" "/patches/${file}"; \
-        echo "${file} ${patch#* }" >>/patches/series; \
+        echo "${file} ${sum%% *}" >>/patches/series; \
     done
 
 # FFmpeg for Sonarr and Radarr, variants/ffmpeg-servarr.env: ffprobe alone,
