@@ -6,6 +6,7 @@ package manifest_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -208,6 +209,28 @@ func TestFromRecordsSources(t *testing.T) {
 				t.Errorf("Components[ffmpeg] = %+v, want source %q and licence %q", c, tt.source, tt.licen)
 			}
 		})
+	}
+}
+
+// TestFromRecordsTwoVersions reads two versions of one library, as a Rust
+// program can link: the first by its name, the second by name@version. The
+// same version twice is refused.
+func TestFromRecordsTwoVersions(t *testing.T) {
+	t.Parallel()
+	ff := records(t)
+	with := func(second string) map[string][]byte {
+		const crate = `{"name": "roxmltree", "version": "%s", "purl": "pkg:cargo/roxmltree@%[1]s", "licenses": [{"expression": "MIT"}], "pedigree": {"commits": [{"uid": "` + ffmpegCommit + `"}]}},`
+		return edited(t, ff, "sbom.cdx.json", `"components": [`, `"components": [`+fmt.Sprintf(crate, "0.20.0")+fmt.Sprintf(crate, second))
+	}
+	m, err := manifest.FromRecords(rootOf(t, with("0.21.1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first, second := m.Components["roxmltree"].Version, m.Components["roxmltree@0.21.1"].Version; first != "0.20.0" || second != "0.21.1" {
+		t.Errorf("Components hold roxmltree %q and roxmltree@0.21.1 %q, want 0.20.0 and 0.21.1", first, second)
+	}
+	if _, err := manifest.FromRecords(rootOf(t, with("0.20.0"))); err == nil || !strings.Contains(err.Error(), "second component") {
+		t.Errorf("FromRecords() with one version twice = %v, want a second component refused", err)
 	}
 }
 

@@ -59,7 +59,8 @@ type Manifest struct {
 	// internal/recipe computes it and the build passed it.
 	Recipe string `json:"recipe"`
 	// Components are what the carrier's SBOM says was built from source,
-	// by name. One is the package's own.
+	// by name, or by name@version for a further version of one already
+	// held. One is the package's own.
 	Components map[string]Component `json:"components"`
 	// Needs maps each ELF file the carrier holds, by its path there, to
 	// the libraries it needs at run time, in the order its dynamic section
@@ -380,12 +381,18 @@ func parseSBOM(data []byte) (map[string]Component, error) {
 				licences = append(licences, v)
 			}
 		}
-		_, twice := components[c.Name]
+		// A Rust program can link two versions of one crate: the second
+		// is held by its name and version.
+		key := c.Name
+		if first, ok := components[key]; ok && first.Version != c.Version {
+			key += "@" + c.Version
+		}
+		_, twice := components[key]
 		switch {
 		case c.Name == "":
 			errs = append(errs, fmt.Errorf("%s: no name", at))
 		case twice:
-			errs = append(errs, fmt.Errorf("%s: a second component of that name", at))
+			errs = append(errs, fmt.Errorf("%s: a second component of that name and version", at))
 		case c.Version == "":
 			errs = append(errs, fmt.Errorf("%s: no version", at))
 		case len(licences) == 0:
@@ -400,7 +407,7 @@ func parseSBOM(data []byte) (map[string]Component, error) {
 			errs = append(errs, fmt.Errorf("%s: the cpe %q is not a CPE 2.3 formatted string", at, c.CPE))
 		default:
 			slices.Sort(sources)
-			components[c.Name] = Component{Version: c.Version, Source: strings.Join(sources, ","), License: strings.Join(licences, " AND ")}
+			components[key] = Component{Version: c.Version, Source: strings.Join(sources, ","), License: strings.Join(licences, " AND ")}
 		}
 	}
 	if len(doc.Components) == 0 {
