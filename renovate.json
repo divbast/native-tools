@@ -200,6 +200,16 @@
       "registryUrlTemplate": "https://gitlab.freedesktop.org",
       "versioningTemplate": "regex:^poppler-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
       "autoReplaceStringTemplate": "ARG POPPLER_VERSION={{{newValue}}}\nARG POPPLER_COMMIT={{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "description": "ARG RESVG_VERSION and the ARG RESVG_COMMIT beneath it, captured together, from linebender/resvg's tags: its digest is the commit the tag names, which the resvg-source stage checks out and checks the tag still names. The versioning reads release tags alone, v0.51.0. The two ARGs must stay adjacent and in this order.",
+      "managerFilePatterns": ["/^Containerfile$/"],
+      "matchStrings": ["ARG RESVG_VERSION=(?<currentValue>\\S+)\\nARG RESVG_COMMIT=(?<currentDigest>[0-9a-f]{40})"],
+      "depNameTemplate": "linebender/resvg",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "autoReplaceStringTemplate": "ARG RESVG_VERSION={{{newValue}}}\nARG RESVG_COMMIT={{{newDigest}}}"
     }
   ],
   "packageRules": [
@@ -259,6 +269,13 @@
       "matchDepNames": ["poppler/poppler"],
       "labels": ["poppler"],
       "commitMessagePrefix": "poppler:",
+      "automerge": true
+    },
+    {
+      "description": "resvg's releases, each in a PR of its own, merging once every check passes: the resvg-source stage fails on a tag that no longer names its commit, the resvg-build stage on a crate that is not the one Cargo.lock names, and the resvg stage on a program that reports another release, on a library other than glibc's and libgcc_s, and on a crate with no licence. It moves resvg-latest's recipe alone.",
+      "matchDepNames": ["linebender/resvg"],
+      "labels": ["resvg"],
+      "commitMessagePrefix": "resvg:",
       "automerge": true
     },
     {

@@ -46,9 +46,9 @@ this project's one record of LLM involvement.
   Containerfile stage that builds the carrier, then the variant's own build
   arguments, `KEY=value`, unquoted, with no comment after a value.
   `internal/variant` refuses any other shape; a `PACKAGE` that is not one
-  of `variant.Packages` (ffmpeg, libvips, mediainfo, poppler, unrar), so a
-  new package is a code change; and any key that no stage declares as an
-  `ARG`, that is one of the Containerfile's pins (an `ARG` with a
+  of `variant.Packages` (ffmpeg, libvips, mediainfo, poppler, resvg,
+  unrar), so a new package is a code change; and any key that no stage
+  declares as an `ARG`, that is one of the Containerfile's pins (an `ARG` with a
   default), that the build sets, or that BuildKit reads undeclared
   (`BUILDKIT_*`, `*_PROXY`).
   `build.yml`'s variants job lists the files through
@@ -58,7 +58,8 @@ this project's one record of LLM involvement.
   through `cmd/native-tools-buildargs`, so a local build and CI's cannot
   differ
 - **The pins live in the Containerfile, once.** The toolchain image, the
-  runtime images and every tool's source, by digest, commit or sha256.
+  Rust image resvg alone is compiled in, the runtime images and every
+  tool's source, by digest, commit or sha256.
   Every apt package, from DHI's repository alone, is a root of
   `apt.toml`'s stage of the same name as the Containerfile stage that
   installs it, by version; the toolchain's image is every stage's
@@ -91,9 +92,11 @@ this project's one record of LLM involvement.
   runtime does not ship: Bazarr's Python 3.13, SABnzbd's, Calibre's and
   changedetection.io's Python 3.15, the ASP.NET Core runtime Sonarr,
   Radarr and Lidarr run on, and Seerr's Node 22, which `libvips:seerr`'s
-  libraries are for. A library the carrier ships itself, in its own
-  `/lib`, needs no runtime to ship it: a tool's stage passes check-elf the
-  root it stages the carrier under, as a third argument. Each tree comes
+  libraries are for. Invidious copies resvg into a runtime none of these
+  trees stands for, with neither zlib nor libstdc++, so resvg's own stage
+  allows glibc's libraries and libgcc_s alone. A library the carrier
+  ships itself, in its own `/lib`, needs no runtime to ship it: a tool's
+  stage passes check-elf the root it stages the carrier under, as a third argument. Each tree comes
   from that runtime image's `/usr/lib`, in the
   `check-elf` stage, which a tool's stage copies in after its build, so a
   runtime bump or an edit to the check reruns the checks and never a
@@ -108,8 +111,8 @@ this project's one record of LLM involvement.
   (check-elf's lines) and `sbom.cdx.json` (the CycloneDX components the
   tool was built from, each with its version, licence and source, and a
   purl or a cpe for scanners to match it by, one of them named for the
-  package). `build/containerfile_test.go` holds each
-  variant's `TARGET` to that shape
+  package; two versions of one Rust crate are two components).
+  `build/containerfile_test.go` holds each variant's `TARGET` to that shape
 - **The manifest holds how a carrier was built, not when.** The variant,
   the arch, the toolchain digest, the recipe, each component and each
   binary's libraries. A field added to the manifest must be shown equal
@@ -262,7 +265,9 @@ be English: short sentences, exact names, no generalisations.
   `check-variant` then runs it again in an image built FROM the Python
   3.15 runtime that copies the carrier's files to those same paths, as an
   app does, and the runtime's loader must map every library of `/lib`
-  from `/usr/local/lib/poppler/`
+  from `/usr/local/lib/poppler/`. A resvg variant's stage fails unless
+  `resvg --version` prints the pinned release and `resvg` needs nothing but
+  glibc's libraries and libgcc_s
 - `just ci` runs every gate. Run it before committing; `just lint` is
   enough for a commit that changes only documentation. The gates that call
   GitHub take a fine-grained token in `GITHUB_TOKEN`
