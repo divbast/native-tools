@@ -3,8 +3,8 @@
 
 # native-tools
 
-The native tools divbast's images run: unrar, FFmpeg, MediaInfo, libvips
-and poppler's pdftohtml, each built once here from source on Docker
+The native tools divbast's images run: unrar, FFmpeg, MediaInfo, libvips,
+poppler's pdftohtml and resvg, each built once here from source on Docker
 Hardened Images, and attested. Each variant is published as a carrier,
 `ghcr.io/divbast/<package>:<tag>`, an image built `FROM scratch` that
 holds the tool's files and the records of how they were built under
@@ -28,6 +28,7 @@ against, and no program.
 | `ghcr.io/divbast/mediainfo:latest` | the `mediainfo` program in `/bin`, `libmediainfo.so.0` in `/lib`, and the licences of MediaInfo, MediaInfoLib, ZenLib and the code MediaInfoLib bundles under `/doc/mediainfo/` | Bazarr |
 | `ghcr.io/divbast/libvips:seerr` | `libvips.so.42` and `libvips-cpp.so.42` in `/lib`, with the links `libvips.so` and `libvips-cpp.so`, and the shared image libraries libvips loads, DHI's libtiff, libpng, libjpeg-turbo, expat, Lerc, libwebp, libwebpmux, libwebpdemux, libsharpyuv, jbig, libdeflate and liblzma, each with its soname link, also in `/lib`; the other image libraries Seerr's image optimiser reaches linked into `libvips.so.42`; the headers of libvips and GLib under `/include/`; `vips.pc`, `vips-cpp.pc` and `glib-2.0.pc` in `/lib/pkgconfig/`; and the licence files of libvips and of each library linked in under `/doc/libvips/` | Seerr is planned |
 | `ghcr.io/divbast/poppler:changedetection` | poppler's `pdftohtml` alone, at `/pdftohtml`, with poppler linked in; in `/lib`, the shared libraries it needs that not every runtime checked ships, DHI's FreeType, Fontconfig, libpng, Brotli's `libbrotlidec` and `libbrotlicommon`, bzip2's `libbz2` and expat, each with its soname link; and poppler's licence files, `COPYING`, `COPYING3` and `README-XPDF`, and each of those packages' `copyright` file, under `/doc/poppler/` | changedetection.io is planned |
+| `ghcr.io/divbast/resvg:latest` | `resvg`, which draws an SVG as a PNG, at `/resvg`; resvg's licence files, `LICENSE-APACHE` and `LICENSE-MIT`, under `/doc/resvg/`, and those of each Rust crate linked in under `/doc/resvg/<crate>-<version>/` | Invidious is planned |
 | `:<tag>-amd64`, `:<tag>-arm64` | what each publish pushes first, to make the index above from | no one: not for use |
 | `:<tag>-staging` | the index each publish attests and verifies before it moves `:<tag>` to it | no one: not for use |
 
@@ -120,6 +121,27 @@ It needs each library of `/lib` itself, so each is mapped from
 3.15 runtime ships too, and FreeType's and Fontconfig's own needs are met
 by those copies. Nothing in the runtime's own directories changes.
 
+`resvg:latest` holds the `resvg` program and its licences:
+
+```dockerfile
+COPY --from=ghcr.io/divbast/resvg:latest@sha256:<digest> --chmod=0755 /resvg /usr/local/bin/resvg
+COPY --from=ghcr.io/divbast/resvg:latest@sha256:<digest> /doc/resvg /usr/local/share/doc/resvg
+```
+
+Invidious draws its captcha with this command, which reads the SVG on
+stdin and writes a PNG to stdout:
+
+```sh
+resvg --skip-system-fonts --use-font-file <font> --serif-family "<family>" --resources-dir /tmp -w 400 -h 400 - -c
+```
+
+The carrier holds no font. `<font>` is the path of a font file in the app's
+image, and `<family>` is the family name inside that file, such as `Open
+Sans`. resvg uses that family where the SVG names a font it does not have.
+When the font file is missing, or it holds another family, resvg writes the
+PNG without the text and exits with 0. It prints only a warning, on stderr.
+So the app's own tests must check that the text is drawn.
+
 The digest is the tag's index, which covers both architectures. Before the
 image builds, the app's CI runs `divbast-verify-images`
 ([divbast/ci](https://github.com/divbast/ci), from v5.5.0), which checks
@@ -178,7 +200,13 @@ so a library that is pinned but takes no part in the link is not
 listed. `poppler:changedetection` holds one component for poppler, by
 its CPE and its purl, and the commit it was built from, and one for each
 DHI package that a shared library in `/lib` comes from, by its
-`pkg:deb/dhi` purl and the SHA-256 of its `.deb`. In `ffmpeg:servarr`,
+`pkg:deb/dhi` purl and the SHA-256 of its `.deb`. `resvg:latest` holds
+one component for resvg and one for each Rust crate linked into it, by its
+`pkg:cargo` purl and the SHA-256 in resvg's `Cargo.lock`, or, for resvg and
+the crates of its own repository, the commit; two versions of one crate are
+two components. One more is for Rust, whose standard library is linked in,
+by its CPE and its commit: its property `io.github.divbast.image` names the
+Rust image, by digest, that compiled resvg. In `ffmpeg:servarr`,
 the `ffmpeg` component
   also names each patch applied to FFmpeg, under `pedigree.patches`, by
   its URL at the pinned commit, and gives each patch's SHA-256 as a
@@ -371,6 +399,12 @@ file, and these run for each tool:
   exactly those `/lib` ships and the runtime does not; and when
   `README-XPDF`, `COPYING` or `COPYING3` no longer gives the licence the
   SBOM records.
+- **resvg**: `resvg --version` must print the pinned release, and `resvg`
+  must need no library but glibc's and `libgcc_s.so.1`. That is fewer than
+  `check-elf` allows, so an image without zlib and the C++ runtime can run
+  it. The build also fails when resvg's tag no longer names the pinned
+  commit, when a crate is not the one resvg's `Cargo.lock` names, and when
+  resvg's source holds no licence file.
 
 `just check-variant <package>-<tag>` builds a variant and so runs these. For
 MediaInfo it then runs `mediainfo` and loads the library through `ctypes`
@@ -479,6 +513,10 @@ Each build includes what its app uses and leaves out the rest:
   built without Brotli, so it does not read Exif or XMP metadata that a
   JPEG XL image holds Brotli-compressed. Nothing is loaded at run time,
   and its build fails if either file imports `dlopen`.
+- **resvg:latest** is resvg's command line as released, with no patch and
+  its default features: text, system fonts, compressed SVG, and JPEG, PNG,
+  GIF and WebP images inside an SVG. It is compiled in DHI's Rust image,
+  with every crate linked in statically and glibc and `libgcc_s` shared.
 
 ## Adding a variant
 
@@ -492,7 +530,7 @@ and the stall check's slots come from that list.
   file otherwise:
   - the file's name is `<PACKAGE>-<TAG>.env`;
   - `PACKAGE` is one of `variant.Packages` in `internal/variant`
-    (`ffmpeg`, `libvips`, `mediainfo`, `poppler`, `unrar`), so a new package is a
+    (`ffmpeg`, `libvips`, `mediainfo`, `poppler`, `resvg`, `unrar`), so a new package is a
     change to that list;
   - `TAG` is lower-case letters, digits and hyphens, and does not end in
     `-amd64`, `-arm64` or `-staging`, which the publish job's own tags use;

@@ -77,7 +77,9 @@ build-variant VARIANT:
 # to variants/VARIANT.expect. A mediainfo variant's stage runs build/check-mediainfo.sh, and
 # this then runs mediainfo and loads libmediainfo.so.0 through ctypes again
 # in the Python 3.13 runtime, from /usr/local/mediainfo, where knowit looks
-# for them. A poppler variant's stage runs build/check-poppler.sh, and this
+# for them. A resvg variant's stage holds resvg to the pinned release and to
+# glibc's libraries and libgcc_s. A poppler variant's stage runs
+# build/check-poppler.sh, and this
 # then runs pdftohtml again in the Python 3.15 runtime, from
 # /usr/local/bin, its /lib at /usr/local/lib/poppler. A variant with no check is refused before anything is
 # built.
@@ -86,7 +88,7 @@ check-variant VARIANT:
     set -euo pipefail
     VARIANT={{ quote(VARIANT) }}
     case "${VARIANT}" in
-    ffmpeg-* | libvips-* | mediainfo-* | poppler-*) ;;
+    ffmpeg-* | libvips-* | mediainfo-* | poppler-* | resvg-*) ;;
     *)
         echo "check-variant: no check for ${VARIANT}" >&2
         exit 1
@@ -95,6 +97,10 @@ check-variant VARIANT:
     {{ just_executable() }} build-variant "${VARIANT}"
     if [[ "${VARIANT}" == ffmpeg-* || "${VARIANT}" == libvips-* ]]; then
         echo "check-variant: ${VARIANT}'s build holds it to variants/${VARIANT}.expect, and passed"
+        exit 0
+    fi
+    if [[ "${VARIANT}" == resvg-* ]]; then
+        echo "check-variant: ${VARIANT}'s build holds it to its release and to the libraries it may need, and passed"
         exit 0
     fi
     if [[ "${VARIANT}" == poppler-* ]]; then

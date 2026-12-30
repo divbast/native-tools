@@ -39,6 +39,10 @@
 # build/fetch-commit.sh, copied in as fetch-commit: the commit alone, which
 # git checks against its hash, then its tag, peeled, which must name it.
 #
+# A tool the toolchain cannot compile, as resvg, which is Rust, is fetched
+# in a stage FROM the toolchain and compiled in one FROM another DHI image;
+# its <tool> stage then copies the result in and does the rest.
+#
 # build/containerfile_test.go holds each variant's TARGET to that shape,
 # and RECIPE_SHA256 to the -records stages. A variant's recipe is what its
 # build reads, its stage chain from TARGET back, as native-tools-manifest
@@ -172,6 +176,19 @@ ARG LIBVIPS_COMMIT=137905684a6826c2a52430a5e513f87f52c524a6
 # stage fetches the commit and checks the tag still names it.
 ARG POPPLER_VERSION=poppler-26.12.0
 ARG POPPLER_COMMIT=68d8cab99a4445b8064c406fef16457b79f1e4ff
+# resvg's source, the SVG renderer in Rust, a release tag and the commit it
+# names. Renovate moves the two in one PR, from resvg's release tags, and
+# its regex needs them adjacent and in this order. The resvg-source stage
+# fetches the commit and checks the tag still names it. resvg's Cargo.lock
+# at that commit holds each crate to its version and its sha256.
+ARG RESVG_VERSION=v0.51.0
+ARG RESVG_COMMIT=b923c756ac3fbbbac9d456a1485bdd8158438b7f
+# The Rust toolchain resvg is compiled with, and with nothing else: Docker
+# Hardened Images' Rust -dev image, by tag and digest, which Renovate
+# moves. It has no git and no python3, so the resvg-source and resvg stages
+# do the rest in the toolchain above. Its standard library is linked into
+# resvg, so resvg's SBOM names it.
+ARG RUST_IMAGE=dhi.io/rust:1.101.0-debian13-dev@sha256:85605c9b663965d71e4309ac4c31ff84363f3c1f10d6f939cc5757c86692db5d
 
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_PYTHON315} AS runtime-python315
@@ -2300,3 +2317,136 @@ COPY --from=poppler-changedetection /out/ /
 COPY --from=poppler-changedetection-records /records/ /records/
 LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
       org.opencontainers.image.description="poppler's pdftohtml for changedetection.io, with the shared libraries it needs, built from source on Docker Hardened Images, for an image to copy by digest"
+
+# resvg, the SVG renderer: its command line, which reads an SVG and writes
+# a PNG. This stage fetches its source, since the Rust image has no git.
+FROM toolchain AS resvg-source
+ARG RESVG_VERSION
+ARG RESVG_COMMIT
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+COPY --chmod=0755 build/fetch-commit.sh /usr/local/bin/fetch-commit
+RUN fetch-commit https://github.com/linebender/resvg.git "${RESVG_COMMIT}" "${RESVG_VERSION}" /src/resvg
+
+# resvg compiled, with its default features, in DHI's Rust image. cargo
+# fetches each crate by the sha256 in resvg's Cargo.lock, and then compiles
+# with no network. Rust links glibc and libgcc_s shared, and every crate
+# into the program. For the SBOM, /src also takes the crates in the
+# program, without the build scripts' and the procedural macros', which run
+# in the compiler alone; what cargo knows of each; and the compiler's own
+# version and commit.
+FROM ${RUST_IMAGE} AS resvg-build
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+COPY --from=resvg-source /src /src
+WORKDIR /src/resvg
+RUN cargo fetch --locked
+RUN --network=none cargo build --release --locked -p resvg --bin resvg --target-dir /target \
+    && cargo tree --locked -p resvg --edges normal,no-proc-macro --prefix none --format '{p}' >/src/crates.txt \
+    && cargo metadata --locked --format-version 1 >/src/metadata.json \
+    && rustc -vV >/src/rustc.txt
+
+# resvg checked, and its records written, back in the toolchain. It must
+# name the pinned release, and need no library but glibc's and libgcc_s,
+# fewer than check-elf allows, so that an image with neither zlib nor
+# libstdc++ can run it too.
+# The SBOM names resvg, each crate linked into it, by its sha256 in
+# Cargo.lock, or by resvg's commit for the crates of resvg's own
+# repository, and Rust, whose standard library is linked in too, by its
+# commit and the image it came from. /doc/resvg holds resvg's licence files,
+# and under /doc/resvg/<crate>-<version> those each crate's source holds.
+FROM toolchain AS resvg
+ARG RESVG_VERSION
+ARG RESVG_COMMIT
+ARG RUST_IMAGE
+COPY --from=resvg-build /src /src
+COPY --from=resvg-build /root/.cargo/registry/src /root/.cargo/registry/src
+COPY --from=resvg-build /target/release/resvg /out/resvg
+# The whole stage is the point: check-elf and the runtime trees it reads
+# sit at fixed paths in it, which the header above spells out
+# hadolint ignore=DL3067
+COPY --from=check-elf / /
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN install -d /records \
+    && check-elf /out/resvg /resvg >>/records/needs.txt \
+    && others=$(cut -d' ' -f2- /records/needs.txt | tr ' ' '\n' | grep -Ev '^(lib(c|m|gcc_s)|ld-linux.*)\.so\.[0-9]+$' || true) \
+    && if [[ -n "${others}" ]]; then \
+        echo "resvg needs ${others}, which is neither glibc's nor libgcc_s" >&2; \
+        exit 1; \
+    fi \
+    && reported=$(/out/resvg --version) \
+    && if [[ "${reported}" != "${RESVG_VERSION#v}" ]]; then \
+        echo "resvg reports ${reported}, not ${RESVG_VERSION#v}" >&2; \
+        exit 1; \
+    fi
+RUN python3 - "${RESVG_VERSION#v}" "${RESVG_COMMIT}" "${RUST_IMAGE}" >/records/sbom.cdx.json <<'EOF'
+import json, os, re, shutil, sys, tomllib
+version, commit, rust_image = sys.argv[1:]
+DOC = "/out/doc/resvg"
+
+
+def notices(source, dest):
+    """Copies the licence files at the top of source to dest."""
+    for name in sorted(os.listdir(source)):
+        if re.match(r"(un)?licen[cs]e|copying|copyright|notice", name, re.IGNORECASE) and os.path.isfile(f"{source}/{name}"):
+            os.makedirs(dest, exist_ok=True)
+            shutil.copyfile(f"{source}/{name}", f"{dest}/{name}")
+
+
+with open("/src/metadata.json", encoding="utf-8") as f:
+    packages = {(p["name"], p["version"]): p for p in json.load(f)["packages"]}
+with open("/src/resvg/Cargo.lock", "rb") as f:
+    checksums = {(p["name"], p["version"]): p.get("checksum") for p in tomllib.load(f)["package"]}
+with open("/src/crates.txt", encoding="utf-8") as f:
+    crates = sorted({tuple(re.match(r"(\S+) v(\S+)", line).groups()) for line in f})
+with open("/src/rustc.txt", encoding="utf-8") as f:
+    rustc = dict(line.strip().split(": ", 1) for line in f if ": " in line)
+if ("resvg", version) not in crates:
+    sys.exit(f"ERROR: cargo builds no resvg {version}")
+notices("/src/resvg", DOC)
+if not os.path.isdir(DOC):
+    sys.exit("ERROR: resvg's source holds no licence file")
+components = []
+for crate in crates:
+    package = packages[crate]
+    component = {
+        "type": "application" if crate[0] == "resvg" else "library",
+        "name": crate[0],
+        "version": crate[1],
+        "purl": f"pkg:cargo/{crate[0]}@{crate[1]}",
+        # Older crates write OR as a slash
+        "licenses": [{"expression": re.sub(r"\s*/\s*", " OR ", package["license"])}],
+    }
+    if checksums[crate]:
+        component["hashes"] = [{"alg": "SHA-256", "content": checksums[crate]}]
+        notices(os.path.dirname(package["manifest_path"]), f"{DOC}/{crate[0]}-{crate[1]}")
+    else:
+        component["pedigree"] = {"commits": [{"uid": commit, "url": f"https://github.com/linebender/resvg/commit/{commit}"}]}
+    components.append(component)
+release, rust_commit = rustc["release"], rustc["commit-hash"]
+components.append({
+    "type": "library",
+    "name": "rust",
+    "version": release,
+    "description": "Rust's standard library, linked into resvg statically",
+    "cpe": f"cpe:2.3:a:rust-lang:rust:{release}:*:*:*:*:*:*:*",
+    "licenses": [{"expression": "MIT OR Apache-2.0"}],
+    "pedigree": {"commits": [{"uid": rust_commit, "url": f"https://github.com/rust-lang/rust/commit/{rust_commit}"}]},
+    "properties": [{"name": "io.github.divbast.image", "value": rust_image}],
+})
+json.dump({"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "components": components}, sys.stdout, indent=2)
+print()
+EOF
+
+FROM resvg AS resvg-records
+ARG PACKAGE
+ARG TAG
+ARG TARGETARCH
+ARG TOOLCHAIN_IMAGE
+ARG RECIPE_SHA256
+COPY --chmod=0755 build/records.sh /tmp/records.sh
+RUN /tmp/records.sh
+
+FROM scratch AS resvg-carrier
+COPY --from=resvg /out/ /
+COPY --from=resvg-records /records/ /records/
+LABEL org.opencontainers.image.source="https://github.com/divbast/native-tools" \
+      org.opencontainers.image.description="resvg, the SVG renderer, built from source on Docker Hardened Images, for an image to copy by digest"
