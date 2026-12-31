@@ -54,7 +54,7 @@
 # writing each SBOM. Every consumer's runtime is DHI's Debian 13 too, so a
 # tool built here links against the glibc and libraries they ship. By tag
 # and digest; Renovate moves it, within 3.13.
-ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:b42a4933bc6106c083bb40cda11da0cda42a7fd69deb8479f09e2497b3caa550
+ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:136f82cafe8f7a3897bde8d4bafe661d53d5d959582f6c4185d9867974c27e93
 # The runtime of each image that copies a tool from here, the newest of
 # each consumer's: Bazarr's Python 3.13, SABnzbd's and Calibre's Python
 # 3.15, the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on, and the
@@ -64,8 +64,8 @@ ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:b42a4933bc6106c083
 # runtime-*, which only the check-elf stage may read, are in no variant's
 # recipe: a runtime bump reruns the checks and publishes nothing. Renovate
 # moves each within its release, which moves here with its consumers'.
-ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:a5258c8a8fc075df7e0d6439c1142ef6dd48d0cb0e4095c8cfe4ce0868db8029
-ARG RUNTIME_PYTHON315=dhi.io/python:3.15.3-debian13@sha256:50f649ec1daf691d8e6d4717fa99fc73424fa2ded099817f1de431b364108832
+ARG RUNTIME_PYTHON313=dhi.io/python:3.13.18-debian13@sha256:8832e7cf4c5b0dbbc160aaa37cb174facbcd1a2a0adc29ba62e41da31efd1c06
+ARG RUNTIME_PYTHON315=dhi.io/python:3.15.3-debian13@sha256:b4f7d664c50bffe12d36d597ad8e8ac4e61c51926236b2cfa3a8a6d8e4bdf789
 ARG RUNTIME_ASPNETCORE=dhi.io/aspnetcore:10.0.16-debian13@sha256:decc49ee3dcc3bbb44bd6f65fd4d62da05d61aeefe9f20428d7470bd535a73c8
 ARG RUNTIME_NODE22=dhi.io/node:22.24.0-debian13@sha256:79529c90a85be4f1804a6d80e5d5651410c0c1f834d3b2899e4deb57975690d3
 
@@ -188,7 +188,7 @@ ARG RESVG_COMMIT=b923c756ac3fbbbac9d456a1485bdd8158438b7f
 # moves. It has no git and no python3, so the resvg-source and resvg stages
 # do the rest in the toolchain above. Its standard library is linked into
 # resvg, so resvg's SBOM names it.
-ARG RUST_IMAGE=dhi.io/rust:1.101.0-debian13-dev@sha256:918cc83079febaf36a17b026ed35b6f36b45b9c8b6c80bb41eece42f2dfa02fd
+ARG RUST_IMAGE=dhi.io/rust:1.101.0-debian13-dev@sha256:7d8801065467c1907daa221b24e0b5e53757f23a8f7f4844cbbacc5d4ec6e8bb
 
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_PYTHON315} AS runtime-python315
