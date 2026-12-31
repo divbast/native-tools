@@ -16,7 +16,7 @@
         {"package": "openssl=3.5.10-1~deb13u1+dhi2", "sha256": "8d1bfe4951a2f6da27c329c883affc20c5225ef3cd0298b8b28cab5ebfd9ce2d"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:229d9b426395c6125e73905bb3a44e85446f79923e9cc98c90c5ac4c2c7ac039"
+      "inputs": "sha256:23d9cc3211b4353692ffda9b52d0604a85802fb920630d4a78b638f09d482aec"
     },
     "ffmpeg-lidarr": {
       "amd64": [
@@ -45,7 +45,7 @@
         {"package": "libvorbisfile3=1.3.7-3+deb13u0+dhi0", "sha256": "138eaa615de2ae8a0988ccb6737264005b6941a11b115cd3754dcd9fe1212e9c"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:9f7cad4f28dbd58a09ca35535c51eb7df292a16d287d49f9cdac3d24e2a46aae"
+      "inputs": "sha256:1f7c70594fc8cb7c311661bcba2e23819f0018d2d0ca8eb2f490d5f43e76e081"
     },
     "ffmpeg-servarr": {
       "amd64": [
@@ -54,7 +54,7 @@
       "arm64": [
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:fac8711e7151c2d94743cf70313742e34d5645cc7d1ed9e2c619632ef50d381c"
+      "inputs": "sha256:7489ed0dd7bc00d9cdc4c114fc752a682c03488bb230ea8a337d8c9c8c2a911c"
     },
     "libvips-deps": {
       "amd64": [
@@ -93,7 +93,7 @@
         {"package": "m4=1.4.19-8+deb13u0+dhi2", "sha256": "8ecaacdd778776bd0eb454e11fea25f0c6defba337243c51d252a2b325295df3"},
         {"package": "xz-utils=5.8.1-1+deb13u2+dhi0", "sha256": "3bc531e5bf6c9884dcaf29916538c71821202fdb12f234eda992cd077719c9db"}
       ],
-      "inputs": "sha256:b18525b29153dfe44884cada96a7c232586e1aadb3278a6f8b373c2b3b748d2c"
+      "inputs": "sha256:02c08b71b8465c6ba2696d95aec087f27620bbb46e1b8a85a6cbb5f1c33afee7"
     },
     "libvips-seerr": {
       "amd64": [
@@ -196,7 +196,7 @@
         {"package": "uuid-dev=2.41.5-0+deb13u1+dhi5", "sha256": "158031403d9f1012762478951272d9a511e096d00d89a76cd0b11e80396f3441"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:9afd29d3cd4c6e7aad62856a347e2a9cdd3aff1474d12baaed498d52a44a3000"
+      "inputs": "sha256:efc7035a414694e8bae5805d4436972baf6635d5adec3e164a7970756cdac522"
     },
     "mediainfo": {
       "amd64": [
@@ -221,7 +221,7 @@
         {"package": "m4=1.4.19-8+deb13u0+dhi2", "sha256": "8ecaacdd778776bd0eb454e11fea25f0c6defba337243c51d252a2b325295df3"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:37ab61131b305d50cf13f5c109c97203937141ac2cbbea087f1324dbe8fc072c"
+      "inputs": "sha256:e3306d7e1c036cb2fcc1126c2afae2be9331b226f1cdfb7b1114cf916671e6a5"
     },
     "poppler-changedetection": {
       "amd64": [
@@ -262,7 +262,7 @@
         {"package": "uuid-dev=2.41.5-0+deb13u1+dhi5", "sha256": "158031403d9f1012762478951272d9a511e096d00d89a76cd0b11e80396f3441"},
         {"package": "zlib1g-dev=1:1.3.dfsg+really1.3.1-1+deb13u1+dhi0", "sha256": "e63e4f6a6c73fb6727b0d25adc25626bd0c29fac3656361b892b815f329d1940"}
       ],
-      "inputs": "sha256:d65c248618c250f75664baaede584ec1ed264fc4647c988baa5d074908880b40"
+      "inputs": "sha256:9510f25b7bf9485ecfb30ed8fbb72bb26bc0a2ce9b79ad91df3690a0e17ad120"
     },
     "toolchain": {
       "amd64": [
@@ -400,7 +400,7 @@
         {"package": "pkgconf-bin=1.8.1-4+deb13u0+dhi1", "sha256": "413cc7314c183063891eb7c203497e2cd99bde5c59e742be9d531a2197aa37ca"},
         {"package": "pkgconf=1.8.1-4+deb13u0+dhi1", "sha256": "6119a72a67281bd265b24c516ec2ff929625fa8681ef34a1bc00da5485727062"}
       ],
-      "inputs": "sha256:e8941df3074e981d9636c4b153fe946fffa1f3253f6a0274f07d5ad1c2044b54"
+      "inputs": "sha256:d522e7ad40bc70e1e40c36617d5ca50e98fcd9bae140d2fa9838d90d480c0f41"
     }
   }
 }
