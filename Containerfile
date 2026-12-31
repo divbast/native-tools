@@ -54,7 +54,7 @@
 # writing each SBOM. Every consumer's runtime is DHI's Debian 13 too, so a
 # tool built here links against the glibc and libraries they ship. By tag
 # and digest; Renovate moves it, within 3.13.
-ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:9b69e06246b2c90932bebc3e4b357c05393a88a445eae9de9a66397d2f103cbc
+ARG TOOLCHAIN_IMAGE=dhi.io/python:3.13.18-debian13-dev@sha256:b42a4933bc6106c083bb40cda11da0cda42a7fd69deb8479f09e2497b3caa550
 # The runtime of each image that copies a tool from here, the newest of
 # each consumer's: Bazarr's Python 3.13, SABnzbd's and Calibre's Python
 # 3.15, the ASP.NET Core runtime Sonarr, Radarr and Lidarr run on, and the
@@ -188,7 +188,7 @@ ARG RESVG_COMMIT=b923c756ac3fbbbac9d456a1485bdd8158438b7f
 # moves. It has no git and no python3, so the resvg-source and resvg stages
 # do the rest in the toolchain above. Its standard library is linked into
 # resvg, so resvg's SBOM names it.
-ARG RUST_IMAGE=dhi.io/rust:1.101.0-debian13-dev@sha256:85605c9b663965d71e4309ac4c31ff84363f3c1f10d6f939cc5757c86692db5d
+ARG RUST_IMAGE=dhi.io/rust:1.101.0-debian13-dev@sha256:918cc83079febaf36a17b026ed35b6f36b45b9c8b6c80bb41eece42f2dfa02fd
 
 FROM ${RUNTIME_PYTHON313} AS runtime-python313
 FROM ${RUNTIME_PYTHON315} AS runtime-python315
