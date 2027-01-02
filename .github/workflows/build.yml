@@ -48,7 +48,7 @@ permissions: {}
 # moves it.
 env:
   # renovate: datasource=github-releases depName=jdx/mise
-  MISE_VERSION: 2026.12.23
+  MISE_VERSION: 2027.1.0
   # Go asks the repository itself after any error from the module proxy,
   # a timeout among them, not only after a 404 or a 410.
   GOPROXY: https://proxy.golang.org|direct
