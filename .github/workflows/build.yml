@@ -48,7 +48,7 @@ permissions: {}
 # moves it.
 env:
   # renovate: datasource=github-releases depName=jdx/mise
-  MISE_VERSION: 2027.1.0
+  MISE_VERSION: 2027.1.1
   # Go asks the repository itself after any error from the module proxy,
   # a timeout among them, not only after a 404 or a 410.
   GOPROXY: https://proxy.golang.org|direct
@@ -68,7 +68,7 @@ defaults:
 jobs:
   lint:
     name: lint
-    uses: divbast/ci/.github/workflows/lint.yml@192bd2701e5bfe25ffaad775b6f3a6a1addb0188 # v9.55.0
+    uses: divbast/ci/.github/workflows/lint.yml@ae6ed8761901527bc71d2fc066b1e1fab840fec8 # v9.56.0
     permissions:
       contents: read
 
@@ -277,7 +277,7 @@ jobs:
     name: merge-queue
     needs: [required]
     if: always() && github.event_name == 'merge_group' && needs.required.result == 'failure'
-    uses: divbast/ci/.github/workflows/merge-queue.yml@192bd2701e5bfe25ffaad775b6f3a6a1addb0188 # v9.55.0
+    uses: divbast/ci/.github/workflows/merge-queue.yml@ae6ed8761901527bc71d2fc066b1e1fab840fec8 # v9.56.0
     permissions:
       statuses: write # set the failing status on the pull request's head commit
       pull-requests: read # read that commit from the pull request number
